@@ -137,6 +137,8 @@ The web app launches in **Simulation Preview** mode (clearly labeled) so judges 
 
 ## 1-Command Sepolia Testnet Deployment
 
+> **Submission Naming Rule:** Keep the public GitHub repository name, project title, and deployed demo URL strictly as **`fog-mailboat`** — never include `"zama"` in the project name, repository name, or domain.
+
 1. Copy `.env.example` to `.env` and fill in your funded **test-only** Sepolia wallet key (never commit `.env`):
    ```bash
    cp .env.example .env
