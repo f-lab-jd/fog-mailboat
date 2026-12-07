@@ -23,4 +23,5 @@ frontend/.env.local
 
 # Logs & OS
 *.log
+*.tsbuildinfo
 .DS_Store
