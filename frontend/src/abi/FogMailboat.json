@@ -1,0 +1,882 @@
+{
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "activeRoundId",
+          "type": "uint256"
+        }
+      ],
+      "name": "ActiveRoundInProgress",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint8",
+          "name": "dock",
+          "type": "uint8"
+        }
+      ],
+      "name": "DuplicateDockSelection",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint8",
+          "name": "dock",
+          "type": "uint8"
+        }
+      ],
+      "name": "InvalidDockIndex",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidKMSSignatures",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint8",
+          "name": "fogDock",
+          "type": "uint8"
+        }
+      ],
+      "name": "InvalidRevealedFogDock",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "enum FogMailboat.RoundStatus",
+          "name": "current",
+          "type": "uint8"
+        },
+        {
+          "internalType": "enum FogMailboat.RoundStatus",
+          "name": "expected",
+          "type": "uint8"
+        }
+      ],
+      "name": "InvalidRoundStatus",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "caller",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "expectedPlayer",
+          "type": "address"
+        }
+      ],
+      "name": "NotRoundPlayer",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "roundId",
+          "type": "uint256"
+        }
+      ],
+      "name": "RoundNotFound",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "ZamaProtocolUnsupported",
+      "type": "error"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "bytes32[]",
+          "name": "handlesList",
+          "type": "bytes32[]"
+        },
+        {
+          "indexed": false,
+          "internalType": "bytes",
+          "name": "abiEncodedCleartexts",
+          "type": "bytes"
+        }
+      ],
+      "name": "PublicDecryptionVerified",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "roundId",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "player",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint8",
+          "name": "clearFogDock",
+          "type": "uint8"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint8",
+          "name": "dockA",
+          "type": "uint8"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint8",
+          "name": "dockB",
+          "type": "uint8"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint16",
+          "name": "score",
+          "type": "uint16"
+        },
+        {
+          "indexed": false,
+          "internalType": "bool",
+          "name": "hitFog",
+          "type": "bool"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint32",
+          "name": "newTotalScore",
+          "type": "uint32"
+        }
+      ],
+      "name": "RoundRevealed",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "roundId",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "player",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint32",
+          "name": "playerRoundIndex",
+          "type": "uint32"
+        },
+        {
+          "indexed": false,
+          "internalType": "enum FogMailboat.SonarAxis",
+          "name": "sonarAxis",
+          "type": "uint8"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint8[4]",
+          "name": "mailbags",
+          "type": "uint8[4]"
+        },
+        {
+          "indexed": false,
+          "internalType": "bytes32",
+          "name": "fogHandle",
+          "type": "bytes32"
+        },
+        {
+          "indexed": false,
+          "internalType": "bytes32",
+          "name": "clueHandle",
+          "type": "bytes32"
+        }
+      ],
+      "name": "RoundStarted",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "roundId",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "player",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint8",
+          "name": "dockA",
+          "type": "uint8"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint8",
+          "name": "dockB",
+          "type": "uint8"
+        },
+        {
+          "indexed": false,
+          "internalType": "bytes32",
+          "name": "fogHandle",
+          "type": "bytes32"
+        }
+      ],
+      "name": "RouteCommitted",
+      "type": "event"
+    },
+    {
+      "inputs": [],
+      "name": "DOCK_COUNT",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "DOCK_NE",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "DOCK_NW",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "DOCK_SE",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "DOCK_SW",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "NO_DOCK",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "activeRoundByPlayer",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "roundId",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint8",
+          "name": "dockA",
+          "type": "uint8"
+        },
+        {
+          "internalType": "uint8",
+          "name": "dockB",
+          "type": "uint8"
+        }
+      ],
+      "name": "commitRoute",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint8[4]",
+          "name": "mailbags",
+          "type": "uint8[4]"
+        },
+        {
+          "internalType": "uint8",
+          "name": "dockA",
+          "type": "uint8"
+        },
+        {
+          "internalType": "uint8",
+          "name": "dockB",
+          "type": "uint8"
+        },
+        {
+          "internalType": "uint8",
+          "name": "clearFogDock",
+          "type": "uint8"
+        }
+      ],
+      "name": "computeScore",
+      "outputs": [
+        {
+          "internalType": "uint16",
+          "name": "score",
+          "type": "uint16"
+        },
+        {
+          "internalType": "bool",
+          "name": "hitFog",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "confidentialProtocolId",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "maxEntries",
+          "type": "uint256"
+        }
+      ],
+      "name": "getLeaderboard",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "address",
+              "name": "player",
+              "type": "address"
+            },
+            {
+              "internalType": "uint32",
+              "name": "totalScore",
+              "type": "uint32"
+            },
+            {
+              "internalType": "uint32",
+              "name": "roundsCompleted",
+              "type": "uint32"
+            },
+            {
+              "internalType": "uint32",
+              "name": "successfulDeliveries",
+              "type": "uint32"
+            },
+            {
+              "internalType": "uint16",
+              "name": "bestRoundScore",
+              "type": "uint16"
+            },
+            {
+              "internalType": "uint16",
+              "name": "bestStreak",
+              "type": "uint16"
+            }
+          ],
+          "internalType": "struct FogMailboat.LeaderboardEntry[]",
+          "name": "",
+          "type": "tuple[]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "player",
+          "type": "address"
+        }
+      ],
+      "name": "getPlayerRoundIds",
+      "outputs": [
+        {
+          "internalType": "uint256[]",
+          "name": "",
+          "type": "uint256[]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "player",
+          "type": "address"
+        }
+      ],
+      "name": "getPlayerStats",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "uint32",
+              "name": "roundsStarted",
+              "type": "uint32"
+            },
+            {
+              "internalType": "uint32",
+              "name": "roundsCompleted",
+              "type": "uint32"
+            },
+            {
+              "internalType": "uint32",
+              "name": "successfulDeliveries",
+              "type": "uint32"
+            },
+            {
+              "internalType": "uint32",
+              "name": "fogTurnbacks",
+              "type": "uint32"
+            },
+            {
+              "internalType": "uint32",
+              "name": "totalScore",
+              "type": "uint32"
+            },
+            {
+              "internalType": "uint16",
+              "name": "bestRoundScore",
+              "type": "uint16"
+            },
+            {
+              "internalType": "uint16",
+              "name": "currentStreak",
+              "type": "uint16"
+            },
+            {
+              "internalType": "uint16",
+              "name": "bestStreak",
+              "type": "uint16"
+            }
+          ],
+          "internalType": "struct FogMailboat.PlayerStats",
+          "name": "",
+          "type": "tuple"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "player",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "limit",
+          "type": "uint256"
+        }
+      ],
+      "name": "getRecentRoundsByPlayer",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "uint256",
+              "name": "id",
+              "type": "uint256"
+            },
+            {
+              "internalType": "address",
+              "name": "player",
+              "type": "address"
+            },
+            {
+              "internalType": "uint32",
+              "name": "playerRoundIndex",
+              "type": "uint32"
+            },
+            {
+              "internalType": "enum FogMailboat.SonarAxis",
+              "name": "sonarAxis",
+              "type": "uint8"
+            },
+            {
+              "internalType": "enum FogMailboat.RoundStatus",
+              "name": "status",
+              "type": "uint8"
+            },
+            {
+              "internalType": "uint8[4]",
+              "name": "mailbags",
+              "type": "uint8[4]"
+            },
+            {
+              "internalType": "uint8",
+              "name": "dockA",
+              "type": "uint8"
+            },
+            {
+              "internalType": "uint8",
+              "name": "dockB",
+              "type": "uint8"
+            },
+            {
+              "internalType": "uint8",
+              "name": "revealedFogDock",
+              "type": "uint8"
+            },
+            {
+              "internalType": "uint16",
+              "name": "score",
+              "type": "uint16"
+            },
+            {
+              "internalType": "bool",
+              "name": "hitFog",
+              "type": "bool"
+            },
+            {
+              "internalType": "uint64",
+              "name": "startedAt",
+              "type": "uint64"
+            },
+            {
+              "internalType": "uint64",
+              "name": "committedAt",
+              "type": "uint64"
+            },
+            {
+              "internalType": "uint64",
+              "name": "revealedAt",
+              "type": "uint64"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "fogHandle",
+              "type": "bytes32"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "clueHandle",
+              "type": "bytes32"
+            }
+          ],
+          "internalType": "struct FogMailboat.RoundView[]",
+          "name": "",
+          "type": "tuple[]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "roundId",
+          "type": "uint256"
+        }
+      ],
+      "name": "getRound",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "uint256",
+              "name": "id",
+              "type": "uint256"
+            },
+            {
+              "internalType": "address",
+              "name": "player",
+              "type": "address"
+            },
+            {
+              "internalType": "uint32",
+              "name": "playerRoundIndex",
+              "type": "uint32"
+            },
+            {
+              "internalType": "enum FogMailboat.SonarAxis",
+              "name": "sonarAxis",
+              "type": "uint8"
+            },
+            {
+              "internalType": "enum FogMailboat.RoundStatus",
+              "name": "status",
+              "type": "uint8"
+            },
+            {
+              "internalType": "uint8[4]",
+              "name": "mailbags",
+              "type": "uint8[4]"
+            },
+            {
+              "internalType": "uint8",
+              "name": "dockA",
+              "type": "uint8"
+            },
+            {
+              "internalType": "uint8",
+              "name": "dockB",
+              "type": "uint8"
+            },
+            {
+              "internalType": "uint8",
+              "name": "revealedFogDock",
+              "type": "uint8"
+            },
+            {
+              "internalType": "uint16",
+              "name": "score",
+              "type": "uint16"
+            },
+            {
+              "internalType": "bool",
+              "name": "hitFog",
+              "type": "bool"
+            },
+            {
+              "internalType": "uint64",
+              "name": "startedAt",
+              "type": "uint64"
+            },
+            {
+              "internalType": "uint64",
+              "name": "committedAt",
+              "type": "uint64"
+            },
+            {
+              "internalType": "uint64",
+              "name": "revealedAt",
+              "type": "uint64"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "fogHandle",
+              "type": "bytes32"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "clueHandle",
+              "type": "bytes32"
+            }
+          ],
+          "internalType": "struct FogMailboat.RoundView",
+          "name": "",
+          "type": "tuple"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "nextRoundId",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "player",
+          "type": "address"
+        },
+        {
+          "internalType": "uint32",
+          "name": "playerRoundIndex",
+          "type": "uint32"
+        }
+      ],
+      "name": "previewHarbor",
+      "outputs": [
+        {
+          "internalType": "uint8[4]",
+          "name": "",
+          "type": "uint8[4]"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "player",
+          "type": "address"
+        }
+      ],
+      "name": "previewNextHarbor",
+      "outputs": [
+        {
+          "internalType": "uint8[4]",
+          "name": "",
+          "type": "uint8[4]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "roundId",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint8",
+          "name": "clearFogDock",
+          "type": "uint8"
+        },
+        {
+          "internalType": "bytes",
+          "name": "decryptionProof",
+          "type": "bytes"
+        }
+      ],
+      "name": "revealAndScore",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "enum FogMailboat.SonarAxis",
+          "name": "axis",
+          "type": "uint8"
+        }
+      ],
+      "name": "startRound",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "roundId",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "totalPlayers",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ]
+}

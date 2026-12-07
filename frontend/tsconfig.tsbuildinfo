@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/components/harborchart.tsx","./src/components/howfheworksmodal.tsx","./src/components/receiptexplorer.tsx","./src/lib/fhevmclient.ts","./src/lib/game.test.ts","./src/lib/game.ts","./src/lib/simulationengine.ts"],"version":"5.9.3"}

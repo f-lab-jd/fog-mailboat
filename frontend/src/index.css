@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background:
+      radial-gradient(ellipse 90% 60% at 50% -10%, rgba(34, 88, 128, 0.32), transparent 70%),
+      radial-gradient(ellipse 70% 50% at 85% 90%, rgba(217, 164, 65, 0.08), transparent 65%),
+      #08131d;
+    color: #f3ede2;
+    min-height: 100vh;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+}
+
+@keyframes fogDrift {
+  0%, 100% {
+    transform: translateX(-6px) translateY(0px);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translateX(8px) translateY(-4px);
+    opacity: 0.92;
+  }
+}
+
+@keyframes sonarPulse {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+@keyframes routeDash {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+.animate-fog {
+  animation: fogDrift 7s ease-in-out infinite;
+}
+
+.animate-sonar {
+  animation: sonarPulse 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.animate-route-dash {
+  animation: routeDash 1.4s linear infinite;
+}
