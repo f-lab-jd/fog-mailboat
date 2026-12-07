@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+
+# Hardhat build artifacts
+artifacts/
+cache/
+types/
+typechain-types/
+coverage/
+fhevmTemp/
+deployments/localhost.json
+
+# Frontend build output
+frontend/dist/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+frontend/.env
+frontend/.env.local
+
+# Logs & OS
+*.log
+.DS_Store
