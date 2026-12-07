@@ -80,7 +80,7 @@ export const HowFheWorksModal: React.FC<HowFheWorksModalProps> = ({ open, onClos
               RPC observers nor other players can read it.
             </li>
             <li>
-              <strong className="text-[#f3ede2]">Tx 2 · commitRoute(a, b):</strong> Locks 2 docks
+              <strong className="text-[#f3ede2]">Tx 2 · commitRoute(roundId, dockA, dockB):</strong> Locks 2 docks
               immutably on-chain and calls{" "}
               <code className="font-mono-code text-[#f2c96b]">
                 FHE.makePubliclyDecryptable(fogDock)
@@ -88,7 +88,7 @@ export const HowFheWorksModal: React.FC<HowFheWorksModalProps> = ({ open, onClos
               .
             </li>
             <li>
-              <strong className="text-[#f3ede2]">Tx 3 · revealAndScore(fog, proof):</strong>{" "}
+              <strong className="text-[#f3ede2]">Tx 3 · revealAndScore(roundId, clearFogDock, proof):</strong>{" "}
               Verifies KMS signatures via{" "}
               <code className="font-mono-code text-emerald-300">FHE.checkSignatures</code> against
               the original ciphertext handle and records the deterministic score.

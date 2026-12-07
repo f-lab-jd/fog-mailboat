@@ -22,6 +22,7 @@ import {
   SEPOLIA_EXPLORER_URL,
   analyzeAxisPreview,
   analyzeClueOptions,
+  computeDeterministicScore,
   evaluateRouteSelection,
   previewHarbor,
   shortHex,
@@ -82,23 +83,41 @@ export function App() {
   ]);
   const [liveStats, setLiveStats] = useState<CaptainStats>(INITIAL_STATS);
 
-  // Preview state
+  // Preview state (strictly isolated from Sepolia live state)
   const [previewRoundCounter, setPreviewRoundCounter] = useState(1);
   const [previewStats, setPreviewStats] = useState<CaptainStats>(INITIAL_STATS);
   const [previewSecret, setPreviewSecret] = useState<PreviewSecretState | null>(null);
+  const [previewActiveReceipt, setPreviewActiveReceipt] =
+    useState<RoundReceiptRecord | null>(null);
+  const [previewSelectedReceiptId, setPreviewSelectedReceiptId] = useState<number | null>(null);
+  const [previewHistory, setPreviewHistory] = useState<RoundReceiptRecord[]>([]);
+  const [previewSelectedDocks, setPreviewSelectedDocks] = useState<DockIndex[]>([]);
 
-  // Active round state
+  // Live Sepolia round & history state (strictly isolated from Preview state)
+  const [liveActiveReceipt, setLiveActiveReceipt] = useState<RoundReceiptRecord | null>(null);
+  const [liveSelectedReceiptId, setLiveSelectedReceiptId] = useState<number | null>(null);
+  const [liveHistory, setLiveHistory] = useState<RoundReceiptRecord[]>([]);
+  const [liveSelectedDocks, setLiveSelectedDocks] = useState<DockIndex[]>([]);
+
   const [sonarAxis, setSonarAxis] = useState<SonarAxis>(0);
-  const [activeReceipt, setActiveReceipt] = useState<RoundReceiptRecord | null>(null);
-  const [selectedReceiptId, setSelectedReceiptId] = useState<number | null>(null);
-  const [voyageHistory, setVoyageHistory] = useState<RoundReceiptRecord[]>([]);
-  const [selectedDocks, setSelectedDocks] = useState<DockIndex[]>([]);
 
   // UI feedback
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const currentStats = mode === "preview" ? previewStats : liveStats;
+  const activeReceipt = mode === "preview" ? previewActiveReceipt : liveActiveReceipt;
+  const setActiveReceipt =
+    mode === "preview" ? setPreviewActiveReceipt : setLiveActiveReceipt;
+  const selectedReceiptId =
+    mode === "preview" ? previewSelectedReceiptId : liveSelectedReceiptId;
+  const setSelectedReceiptId =
+    mode === "preview" ? setPreviewSelectedReceiptId : setLiveSelectedReceiptId;
+  const voyageHistory = mode === "preview" ? previewHistory : liveHistory;
+  const selectedDocks = mode === "preview" ? previewSelectedDocks : liveSelectedDocks;
+  const setSelectedDocks =
+    mode === "preview" ? setPreviewSelectedDocks : setLiveSelectedDocks;
+
   const activePhase: RoundPhase = activeReceipt?.phase ?? "idle";
 
   const currentMailbags: [number, number, number, number] = useMemo(() => {
@@ -153,10 +172,53 @@ export function App() {
   const handleModeChange = (nextMode: AppMode) => {
     if (nextMode === mode) return;
     setMode(nextMode);
-    setActiveReceipt(null);
-    setSelectedReceiptId(null);
-    setSelectedDocks([]);
     setErrorMsg(null);
+  };
+
+  const applySyncedLiveState = (synced: Awaited<ReturnType<typeof fetchLiveStatsAndLeaderboard>>) => {
+    setLiveStats(synced.stats);
+    setLiveNextHarbor(synced.nextHarbor);
+    setLiveLeaderboard(synced.leaderboard);
+
+    // Merge on-chain revealed rounds without clobbering richer tx-hash receipts from this session
+    setLiveHistory((prev) => {
+      const existingById = new Map(prev.map((r) => [r.roundId, r]));
+      const merged: RoundReceiptRecord[] = synced.recentRevealedRounds.map((onChainRec) => {
+        const localRich = existingById.get(onChainRec.roundId);
+        return localRich && localRich.revealStep?.txHash ? localRich : onChainRec;
+      });
+      for (const localRec of prev) {
+        if (!merged.some((m) => m.roundId === localRec.roundId)) {
+          merged.push(localRec);
+        }
+      }
+      return merged.sort((a, b) => b.roundId - a.roundId);
+    });
+
+    // Resume any in-progress Active / RouteCommitted round so reload never softlocks the wallet
+    if (synced.activeRound) {
+      setLiveActiveReceipt((prev) => {
+        if (
+          prev &&
+          prev.roundId === synced.activeRound?.roundId &&
+          prev.phase === synced.activeRound.phase
+        ) {
+          return prev;
+        }
+        return synced.activeRound;
+      });
+      setLiveSelectedReceiptId(synced.activeRound.roundId);
+      setSonarAxis(synced.activeRound.sonarAxis);
+      if (
+        synced.activeRound.phase === "committed" &&
+        synced.activeRound.dockA !== null &&
+        synced.activeRound.dockB !== null
+      ) {
+        setLiveSelectedDocks([synced.activeRound.dockA, synced.activeRound.dockB]);
+      } else {
+        setLiveSelectedDocks([]);
+      }
+    }
   };
 
   const handleConnectWallet = async () => {
@@ -168,9 +230,7 @@ export function App() {
       if (sepoliaContractAddress) {
         const contract = getFogMailboatContract(sepoliaContractAddress, conn.signer);
         const synced = await fetchLiveStatsAndLeaderboard(contract, conn.address);
-        setLiveStats(synced.stats);
-        setLiveNextHarbor(synced.nextHarbor);
-        setLiveLeaderboard(synced.leaderboard);
+        applySyncedLiveState(synced);
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to connect wallet.");
@@ -189,9 +249,7 @@ export function App() {
     try {
       const contract = getFogMailboatContract(sepoliaContractAddress, wallet.signer);
       const synced = await fetchLiveStatsAndLeaderboard(contract, wallet.address);
-      setLiveStats(synced.stats);
-      setLiveNextHarbor(synced.nextHarbor);
-      setLiveLeaderboard(synced.leaderboard);
+      applySyncedLiveState(synced);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to read Sepolia contract.");
     } finally {
@@ -383,9 +441,9 @@ export function App() {
       setBusyLabel("Tx 3/3 · Verifying KMS signature & scoring round…");
       await new Promise((r) => setTimeout(r, 280));
       const finalReceipt = revealPreviewRound(activeReceipt, previewSecret);
-      setActiveReceipt(finalReceipt);
-      setVoyageHistory((prev) => [finalReceipt, ...prev]);
-      setSelectedReceiptId(finalReceipt.roundId);
+      setPreviewActiveReceipt(finalReceipt);
+      setPreviewHistory((prev) => [finalReceipt, ...prev]);
+      setPreviewSelectedReceiptId(finalReceipt.roundId);
 
       setPreviewStats((prev) => {
         const score = finalReceipt.score ?? 0;
@@ -415,6 +473,16 @@ export function App() {
         activeReceipt.fogHandle
       );
 
+      const auditCheck =
+        activeReceipt.dockA !== null && activeReceipt.dockB !== null
+          ? computeDeterministicScore(
+              activeReceipt.mailbags,
+              activeReceipt.dockA,
+              activeReceipt.dockB,
+              res.clearFogDock
+            )
+          : null;
+
       const finalReceipt: RoundReceiptRecord = {
         ...activeReceipt,
         phase: "revealed",
@@ -422,7 +490,10 @@ export function App() {
         decryptionProofPreview: res.decryptionProof,
         score: res.score,
         hitFog: res.hitFog,
-        auditVerified: true,
+        auditVerified:
+          auditCheck !== null &&
+          auditCheck.score === res.score &&
+          auditCheck.hitFog === res.hitFog,
         publicDecryptLatencyMs: res.publicDecryptLatencyMs,
         revealStep: {
           txHash: res.txHash,
@@ -433,9 +504,12 @@ export function App() {
         },
       };
 
-      setActiveReceipt(finalReceipt);
-      setVoyageHistory((prev) => [finalReceipt, ...prev]);
-      setSelectedReceiptId(finalReceipt.roundId);
+      setLiveActiveReceipt(finalReceipt);
+      setLiveHistory((prev) => [
+        finalReceipt,
+        ...prev.filter((r) => r.roundId !== finalReceipt.roundId),
+      ]);
+      setLiveSelectedReceiptId(finalReceipt.roundId);
 
       const synced = await fetchLiveStatsAndLeaderboard(contract, wallet.address);
       setLiveStats(synced.stats);
@@ -455,10 +529,10 @@ export function App() {
   };
 
   const handleResetPreview = () => {
-    setActiveReceipt(null);
-    setSelectedReceiptId(null);
-    setVoyageHistory([]);
-    setSelectedDocks([]);
+    setPreviewActiveReceipt(null);
+    setPreviewSelectedReceiptId(null);
+    setPreviewHistory([]);
+    setPreviewSelectedDocks([]);
     setPreviewStats(INITIAL_STATS);
     setPreviewRoundCounter(1);
     setPreviewSecret(null);

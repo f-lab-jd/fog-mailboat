@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   Copy,
   ExternalLink,
@@ -76,6 +77,13 @@ export const ReceiptExplorer: React.FC<ReceiptExplorerProps> = ({ receipt }) => 
         )
       : null;
 
+  const auditMatches =
+    deterministicCheck !== null &&
+    receipt.score !== null &&
+    receipt.hitFog !== null &&
+    deterministicCheck.score === receipt.score &&
+    deterministicCheck.hitFog === receipt.hitFog;
+
   const isSepolia = receipt.mode === "sepolia";
 
   return (
@@ -149,7 +157,9 @@ export const ReceiptExplorer: React.FC<ReceiptExplorerProps> = ({ receipt }) => 
               <code className="font-mono-code text-[#7dd3fc]">startRound()</code>
             </span>
             <span className="font-mono-code text-[11px] text-[#8ba6bd]">
-              {receipt.startStep.gasUsed?.toLocaleString()} gas · {receipt.startStep.latencyMs}ms
+              {receipt.startStep.gasUsed !== null
+                ? `${receipt.startStep.gasUsed.toLocaleString()} gas · ${receipt.startStep.latencyMs}ms`
+                : "on-chain (resumed)"}
             </span>
           </div>
           <div className="mt-2 space-y-1.5 font-mono-code text-[11px]">
@@ -249,7 +259,9 @@ export const ReceiptExplorer: React.FC<ReceiptExplorerProps> = ({ receipt }) => 
             </span>
             <span className="font-mono-code text-[11px] text-[#8ba6bd]">
               {receipt.commitStep
-                ? `${receipt.commitStep.gasUsed?.toLocaleString()} gas · ${receipt.commitStep.latencyMs}ms`
+                ? receipt.commitStep.gasUsed !== null
+                  ? `${receipt.commitStep.gasUsed.toLocaleString()} gas · ${receipt.commitStep.latencyMs}ms`
+                  : "on-chain (resumed)"
                 : "Pending"}
             </span>
           </div>
@@ -282,7 +294,9 @@ export const ReceiptExplorer: React.FC<ReceiptExplorerProps> = ({ receipt }) => 
         <div
           className={`rounded-xl border p-3 ${
             receipt.revealStep
-              ? "border-emerald-500/35 bg-[#0b1f22]"
+              ? auditMatches
+                ? "border-emerald-500/35 bg-[#0b1f22]"
+                : "border-rose-500/45 bg-rose-950/35"
               : "border-dashed border-[#1e364a]/60 bg-[#091521]/50 opacity-70"
           }`}
         >
@@ -293,7 +307,9 @@ export const ReceiptExplorer: React.FC<ReceiptExplorerProps> = ({ receipt }) => 
             </span>
             <span className="font-mono-code text-[11px] text-[#8ba6bd]">
               {receipt.revealStep
-                ? `${receipt.revealStep.gasUsed?.toLocaleString()} gas · ${receipt.revealStep.latencyMs}ms`
+                ? receipt.revealStep.gasUsed !== null
+                  ? `${receipt.revealStep.gasUsed.toLocaleString()} gas · ${receipt.revealStep.latencyMs}ms`
+                  : "on-chain (resumed)"
                 : "Pending"}
             </span>
           </div>
@@ -311,21 +327,51 @@ export const ReceiptExplorer: React.FC<ReceiptExplorerProps> = ({ receipt }) => 
                 </div>
                 <div className="flex items-center justify-between text-[#a9c4d8]">
                   <span>KMS Proof Bundle</span>
-                  <span className="text-[#94a3b8]">
-                    {shortHex(receipt.decryptionProofPreview, 10, 6)}
-                  </span>
-                </div>
-                <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/40 px-2.5 py-2 text-[11px] text-emerald-200">
-                  <div className="flex items-center gap-1.5 font-semibold">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Deterministic Score Audit Passed</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[#94a3b8]">
+                      {shortHex(receipt.decryptionProofPreview, 10, 6)}
+                    </span>
+                    {receipt.revealStep?.txHash &&
+                      (isSepolia ? (
+                        <a
+                          href={`${SEPOLIA_EXPLORER_URL}/tx/${receipt.revealStep.txHash}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[#d9a441] hover:underline"
+                        >
+                          tx <ExternalLink className="h-2.5 w-2.5" />
+                        </a>
+                      ) : (
+                        <span className="text-[#6c869c]">
+                          sim {shortHex(receipt.revealStep.txHash, 6, 4)}
+                        </span>
+                      ))}
                   </div>
-                  <div className="mt-1 text-[10px] text-emerald-200/85">
-                    {deterministicCheck.hitFog
-                      ? `Fog(${DOCKS[receipt.revealedFogDock].code}) ∈ {${DOCKS[receipt.dockA].code}, ${DOCKS[receipt.dockB].code}} ⇒ Turnback = 0 (matches on-chain ${receipt.score})`
-                      : `${DOCKS[receipt.dockA].code}(${receipt.mailbags[receipt.dockA]}) + ${DOCKS[receipt.dockB].code}(${receipt.mailbags[receipt.dockB]}) = ${deterministicCheck.score} (matches on-chain ${receipt.score})`}
-                  </div>
                 </div>
+                {auditMatches ? (
+                  <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/40 px-2.5 py-2 text-[11px] text-emerald-200">
+                    <div className="flex items-center gap-1.5 font-semibold">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Deterministic Score Audit Passed</span>
+                    </div>
+                    <div className="mt-1 text-[10px] text-emerald-200/85">
+                      {deterministicCheck.hitFog
+                        ? `Fog(${DOCKS[receipt.revealedFogDock].code}) ∈ {${DOCKS[receipt.dockA].code}, ${DOCKS[receipt.dockB].code}} ⇒ Turnback = 0 (matches on-chain ${receipt.score})`
+                        : `${DOCKS[receipt.dockA].code}(${receipt.mailbags[receipt.dockA]}) + ${DOCKS[receipt.dockB].code}(${receipt.mailbags[receipt.dockB]}) = ${deterministicCheck.score} (matches on-chain ${receipt.score})`}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-rose-500/40 bg-rose-950/50 px-2.5 py-2 text-[11px] text-rose-200">
+                    <div className="flex items-center gap-1.5 font-semibold">
+                      <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />
+                      <span>Deterministic Score Audit Mismatch</span>
+                    </div>
+                    <div className="mt-1 text-[10px] text-rose-200/85">
+                      Recomputed {deterministicCheck.score} (hitFog={String(deterministicCheck.hitFog)})
+                      != recorded {String(receipt.score)} (hitFog={String(receipt.hitFog)})
+                    </div>
+                  </div>
+                )}
               </div>
             )}
         </div>

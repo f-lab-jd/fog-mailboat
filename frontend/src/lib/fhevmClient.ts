@@ -2,9 +2,12 @@ import { ethers } from "ethers";
 import FogMailboatArtifact from "../abi/FogMailboat.json";
 import {
   SEPOLIA_CHAIN_ID,
+  computeDeterministicScore,
+  evaluateRouteSelection,
   type CaptainStats,
   type DockIndex,
   type LeaderboardRow,
+  type RoundReceiptRecord,
   type SonarAxis,
 } from "./game";
 
@@ -13,19 +16,19 @@ export const FOG_MAILBOAT_ABI = FogMailboatArtifact.abi;
 export const DEFAULT_SEPOLIA_CONTRACT =
   (import.meta.env.VITE_CONTRACT_ADDRESS as string | undefined)?.trim() || "";
 
-interface Eip1193Provider {
+export interface Eip1193Provider {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
   on?: (event: string, listener: (...args: unknown[]) => void) => void;
   removeListener?: (event: string, listener: (...args: unknown[]) => void) => void;
 }
 
-interface RelayerSdkInstance {
+export interface RelayerSdkInstance {
   generateKeypair: () => { publicKey: string; privateKey: string };
   createEIP712: (
     publicKey: string,
     contractAddresses: string[],
-    startTimestamp: string,
-    durationDays: string
+    startTimestamp: number,
+    durationDays: number
   ) => {
     domain: Record<string, unknown>;
     types: Record<string, Array<{ name: string; type: string }>>;
@@ -38,11 +41,11 @@ interface RelayerSdkInstance {
     signature: string,
     contractAddresses: string[],
     userAddress: string,
-    startTimestamp: string,
-    durationDays: string
-  ) => Promise<Record<string, boolean | bigint | string>>;
+    startTimestamp: number,
+    durationDays: number
+  ) => Promise<Record<string, boolean | bigint | string | undefined>>;
   publicDecrypt: (handles: string[]) => Promise<{
-    clearValues: Record<string, bigint | boolean | string>;
+    clearValues: Record<string, bigint | boolean | string | undefined>;
     abiEncodedClearValues: string;
     decryptionProof: string;
   }>;
@@ -126,7 +129,7 @@ export async function connectSepoliaWallet(): Promise<WalletConnection> {
     );
   }
 
-  const provider = new ethers.BrowserProvider(window.ethereum);
+  let provider = new ethers.BrowserProvider(window.ethereum);
   await provider.send("eth_requestAccounts", []);
   let network = await provider.getNetwork();
 
@@ -136,10 +139,20 @@ export async function connectSepoliaWallet(): Promise<WalletConnection> {
         method: "wallet_switchEthereumChain",
         params: [{ chainId: "0xaa36a7" }],
       });
+      // Recreate BrowserProvider after chain switch to avoid ethers v6 NETWORK_ERROR
+      provider = new ethers.BrowserProvider(window.ethereum);
       network = await provider.getNetwork();
     } catch {
-      throw new Error("Please switch your wallet network to Ethereum Sepolia (Chain ID 11155111).");
+      throw new Error(
+        "Please switch your wallet network to Ethereum Sepolia (Chain ID 11155111)."
+      );
     }
+  }
+
+  if (Number(network.chainId) !== SEPOLIA_CHAIN_ID) {
+    throw new Error(
+      `Wallet is still on chain ${network.chainId.toString()}; switch to Ethereum Sepolia (11155111).`
+    );
   }
 
   const signer = await provider.getSigner();
@@ -160,7 +173,11 @@ export function getFogMailboatContract(
   if (!ethers.isAddress(contractAddress)) {
     throw new Error("Enter a valid deployed Sepolia FogMailboat contract address (0x...).");
   }
-  return new ethers.Contract(contractAddress, FOG_MAILBOAT_ABI, signerOrProvider);
+  return new ethers.Contract(
+    ethers.getAddress(contractAddress),
+    FOG_MAILBOAT_ABI,
+    signerOrProvider
+  );
 }
 
 export async function startRoundLive(
@@ -217,21 +234,59 @@ export async function startRoundLive(
   };
 }
 
-export async function userDecryptClueLive(
+export function parseDecryptedBoolValue(
+  raw: boolean | bigint | string | undefined,
+  handle: string
+): boolean {
+  if (raw === undefined || raw === null) {
+    throw new Error(
+      `Relayer returned no decrypted clue value for handle ${handle}. Check ACL permissions or retry.`
+    );
+  }
+  if (raw === true || raw === 1n || raw === "1" || raw === "true") return true;
+  if (raw === false || raw === 0n || raw === "0" || raw === "false") return false;
+  throw new Error(`Unexpected decrypted 1-bit clue value (${String(raw)}) for handle ${handle}.`);
+}
+
+export function parseDecryptedDockIndex(
+  raw: bigint | boolean | string | undefined,
+  handle: string
+): DockIndex {
+  if (raw === undefined || raw === null || typeof raw === "boolean") {
+    throw new Error(
+      `Relayer returned no valid fog dock index for handle ${handle}. Confirm commitRoute() completed first.`
+    );
+  }
+  const numeric = Number(raw);
+  if (!Number.isInteger(numeric) || numeric < 0 || numeric > 3) {
+    throw new Error(
+      `Decrypted fog dock index out of range (${String(raw)}) for handle ${handle}.`
+    );
+  }
+  return numeric as DockIndex;
+}
+
+/**
+ * Core EIP-712 user-decrypt call isolated for deterministic unit testing.
+ * Strictly passes numeric `startTimestamp` and `durationDays` required by @zama-fhe/relayer-sdk@0.4.1.
+ */
+export async function executeUserDecryptClue(
+  instance: RelayerSdkInstance,
   contractAddress: string,
   clueHandle: string,
-  signer: ethers.Signer
+  signer: Pick<ethers.Signer, "getAddress" | "signTypedData">
 ): Promise<{ clue: boolean; latencyMs: number }> {
-  if (!window.ethereum) {
-    throw new Error("Wallet provider missing for EIP-712 clue decryption.");
+  if (!ethers.isAddress(contractAddress)) {
+    throw new Error("Invalid FogMailboat contract address for user decryption.");
   }
 
+  const normalizedContract = ethers.getAddress(contractAddress);
   const t0 = performance.now();
-  const instance = await getSepoliaFhevmInstance(window.ethereum);
   const keypair = instance.generateKeypair();
-  const startTimestamp = Math.floor(Date.now() / 1000).toString();
-  const durationDays = "1";
-  const contractAddresses = [contractAddress];
+  const startTimestamp: number = Math.floor(Date.now() / 1000);
+  const durationDays: number = 1;
+  const contractAddresses = [normalizedContract];
+
   const eip712 = instance.createEIP712(
     keypair.publicKey,
     contractAddresses,
@@ -239,7 +294,7 @@ export async function userDecryptClueLive(
     durationDays
   );
 
-  const userAddress = await signer.getAddress();
+  const userAddress = ethers.getAddress(await signer.getAddress());
   const typesWithoutDomain = { ...eip712.types };
   delete typesWithoutDomain.EIP712Domain;
 
@@ -250,7 +305,7 @@ export async function userDecryptClueLive(
   );
 
   const results = await instance.userDecrypt(
-    [{ handle: clueHandle, contractAddress }],
+    [{ handle: clueHandle, contractAddress: normalizedContract }],
     keypair.privateKey,
     keypair.publicKey,
     signature.replace(/^0x/, ""),
@@ -261,12 +316,24 @@ export async function userDecryptClueLive(
   );
 
   const raw = results[clueHandle];
-  const clue = raw === true || raw === 1n || raw === "1" || raw === "true";
+  const clue = parseDecryptedBoolValue(raw, clueHandle);
 
   return {
     clue,
     latencyMs: Math.round(performance.now() - t0),
   };
+}
+
+export async function userDecryptClueLive(
+  contractAddress: string,
+  clueHandle: string,
+  signer: ethers.Signer
+): Promise<{ clue: boolean; latencyMs: number }> {
+  if (!window.ethereum) {
+    throw new Error("Wallet provider missing for EIP-712 clue decryption.");
+  }
+  const instance = await getSepoliaFhevmInstance(window.ethereum);
+  return executeUserDecryptClue(instance, contractAddress, clueHandle, signer);
 }
 
 export async function commitRouteLive(
@@ -308,22 +375,23 @@ export async function revealAndScoreLive(
   const decrypted = await instance.publicDecrypt([fogHandle]);
   const publicDecryptLatencyMs = Math.round(performance.now() - tPub);
 
-  const clearFogDock = Number(decrypted.clearValues[fogHandle]) as DockIndex;
+  const clearFogDock = parseDecryptedDockIndex(decrypted.clearValues[fogHandle], fogHandle);
   const decryptionProof = decrypted.decryptionProof;
+  if (!decryptionProof || decryptionProof === "0x") {
+    throw new Error("Relayer returned an empty KMS decryptionProof bundle.");
+  }
 
   const tRev = performance.now();
   const tx = await contract.revealAndScore(roundId, clearFogDock, decryptionProof);
   const receipt = await tx.wait();
   const revealLatencyMs = Math.round(performance.now() - tRev);
 
-  let score = 0;
-  let hitFog = false;
+  let parsedEvent: ethers.LogDescription | null = null;
   for (const log of receipt.logs) {
     try {
       const parsed = contract.interface.parseLog(log);
       if (parsed?.name === "RoundRevealed") {
-        score = Number(parsed.args.score);
-        hitFog = Boolean(parsed.args.hitFog);
+        parsedEvent = parsed;
         break;
       }
     } catch {
@@ -331,15 +399,142 @@ export async function revealAndScoreLive(
     }
   }
 
+  if (!parsedEvent) {
+    throw new Error("RoundRevealed event not found in revealAndScore transaction receipt.");
+  }
+
   return {
     clearFogDock,
     decryptionProof,
-    score,
-    hitFog,
+    score: Number(parsedEvent.args.score),
+    hitFog: Boolean(parsedEvent.args.hitFog),
     publicDecryptLatencyMs,
     txHash: receipt.hash,
     gasUsed: Number(receipt.gasUsed),
     revealLatencyMs,
+  };
+}
+
+export interface OnChainRoundView {
+  id: bigint;
+  player: string;
+  playerRoundIndex: bigint;
+  sonarAxis: bigint;
+  status: bigint;
+  mailbags: readonly (bigint | number)[];
+  dockA: bigint | number;
+  dockB: bigint | number;
+  revealedFogDock: bigint | number;
+  score: bigint | number;
+  hitFog: boolean;
+  startedAt: bigint;
+  committedAt: bigint;
+  revealedAt: bigint;
+  fogHandle: string;
+  clueHandle: string;
+}
+
+/**
+ * Reconstructs a frontend RoundReceiptRecord from an on-chain FogMailboat.RoundView
+ * so players can safely resume Active / RouteCommitted rounds or inspect past Revealed rounds after reload.
+ */
+export function roundViewToReceipt(raw: OnChainRoundView): RoundReceiptRecord {
+  const statusNum = Number(raw.status);
+  const phase =
+    statusNum === 1
+      ? "clue_sealed"
+      : statusNum === 2
+      ? "committed"
+      : statusNum === 3
+      ? "revealed"
+      : "idle";
+
+  const mailbags = Array.from(raw.mailbags).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+  ];
+  const sonarAxis = Number(raw.sonarAxis) as SonarAxis;
+  const dockARaw = Number(raw.dockA);
+  const dockBRaw = Number(raw.dockB);
+  const dockA: DockIndex | null = dockARaw <= 3 ? (dockARaw as DockIndex) : null;
+  const dockB: DockIndex | null = dockBRaw <= 3 ? (dockBRaw as DockIndex) : null;
+
+  const fogRaw = Number(raw.revealedFogDock);
+  const revealedFogDock: DockIndex | null =
+    statusNum === 3 && fogRaw <= 3 ? (fogRaw as DockIndex) : null;
+
+  const score = statusNum === 3 ? Number(raw.score) : null;
+  const hitFog = statusNum === 3 ? Boolean(raw.hitFog) : null;
+
+  let auditVerified = false;
+  let routeKind = null;
+  if (
+    statusNum === 3 &&
+    dockA !== null &&
+    dockB !== null &&
+    revealedFogDock !== null &&
+    score !== null &&
+    hitFog !== null
+  ) {
+    const check = computeDeterministicScore(mailbags, dockA, dockB, revealedFogDock);
+    auditVerified = check.score === score && check.hitFog === hitFog;
+    const derivedClue =
+      sonarAxis === 0
+        ? revealedFogDock < 2
+        : revealedFogDock === 0 || revealedFogDock === 2;
+    routeKind = evaluateRouteSelection(mailbags, sonarAxis, derivedClue, dockA, dockB).kind;
+  }
+
+  return {
+    roundId: Number(raw.id),
+    mode: "sepolia",
+    player: raw.player,
+    playerRoundIndex: Number(raw.playerRoundIndex),
+    mailbags,
+    sonarAxis,
+    phase,
+    fogHandle: String(raw.fogHandle),
+    clueHandle: String(raw.clueHandle),
+    decryptedClue: null,
+    dockA,
+    dockB,
+    routeKind,
+    revealedFogDock,
+    decryptionProofPreview: statusNum === 3 ? "on-chain KMS verified" : null,
+    score,
+    hitFog,
+    auditVerified,
+    startStep: {
+      txHash: null,
+      gasUsed: null,
+      latencyMs: 0,
+      signatures: 0,
+      timestamp: Number(raw.startedAt) * 1000,
+    },
+    clueStep: null,
+    commitStep:
+      statusNum >= 2
+        ? {
+            txHash: null,
+            gasUsed: null,
+            latencyMs: 0,
+            signatures: 0,
+            timestamp: Number(raw.committedAt) * 1000,
+          }
+        : null,
+    publicDecryptLatencyMs: null,
+    revealStep:
+      statusNum === 3
+        ? {
+            txHash: null,
+            gasUsed: null,
+            latencyMs: 0,
+            signatures: 0,
+            timestamp: Number(raw.revealedAt) * 1000,
+          }
+        : null,
   };
 }
 
@@ -350,11 +545,15 @@ export async function fetchLiveStatsAndLeaderboard(
   stats: CaptainStats;
   nextHarbor: [number, number, number, number];
   leaderboard: LeaderboardRow[];
+  activeRound: RoundReceiptRecord | null;
+  recentRevealedRounds: RoundReceiptRecord[];
 }> {
-  const [rawStats, rawHarbor, rawBoard] = await Promise.all([
+  const [rawStats, rawHarbor, rawBoard, activeRoundId, rawRecent] = await Promise.all([
     contract.getPlayerStats(playerAddress),
     contract.previewNextHarbor(playerAddress),
     contract.getLeaderboard(10),
+    contract.activeRoundByPlayer(playerAddress),
+    contract.getRecentRoundsByPlayer(playerAddress, 20),
   ]);
 
   const stats: CaptainStats = {
@@ -393,5 +592,20 @@ export async function fetchLiveStatsAndLeaderboard(
     })
   );
 
-  return { stats, nextHarbor, leaderboard };
+  const recentRecords = (rawRecent as OnChainRoundView[]).map(roundViewToReceipt);
+  const recentRevealedRounds = recentRecords.filter((r) => r.phase === "revealed");
+
+  let activeRound: RoundReceiptRecord | null = null;
+  const activeIdNum = Number(activeRoundId);
+  if (activeIdNum > 0) {
+    const foundInRecent = recentRecords.find((r) => r.roundId === activeIdNum);
+    if (foundInRecent) {
+      activeRound = foundInRecent;
+    } else {
+      const rawActive = (await contract.getRound(activeRoundId)) as OnChainRoundView;
+      activeRound = roundViewToReceipt(rawActive);
+    }
+  }
+
+  return { stats, nextHarbor, leaderboard, activeRound, recentRevealedRounds };
 }
