@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import {
   Anchor,
   Compass,
+  EyeOff,
   Flame,
   HelpCircle,
   KeyRound,
@@ -9,6 +10,7 @@ import {
   Radio,
   RotateCcw,
   ShieldCheck,
+  Ship,
   Sparkles,
   Trophy,
   Wallet,
@@ -18,7 +20,15 @@ import { ReceiptExplorer } from "./components/ReceiptExplorer";
 import { HowFheWorksModal } from "./components/HowFheWorksModal";
 import {
   DOCKS,
+  AXIS_BLIND,
+  INITIAL_VOYAGE,
   OFFICIAL_DISCLAIMER,
+  SONAR_CHARGES,
+  VOYAGE_LEGS,
+  applyLegResult,
+  bankVoyage,
+  consumePing,
+  isBlindAxis,
   SEPOLIA_EXPLORER_URL,
   analyzeAxisPreview,
   analyzeClueOptions,
@@ -33,6 +43,8 @@ import {
   type RoundPhase,
   type RoundReceiptRecord,
   type SonarAxis,
+  type VoyageEvent,
+  type VoyageState,
 } from "./lib/game";
 import {
   PREVIEW_CAPTAIN_ADDRESS,
@@ -45,6 +57,7 @@ import {
 } from "./lib/simulationEngine";
 import {
   DEFAULT_SEPOLIA_CONTRACT,
+  bankCargoLive,
   commitRouteLive,
   connectSepoliaWallet,
   fetchLiveStatsAndLeaderboard,
@@ -102,10 +115,17 @@ export function App() {
   const [sonarAxis, setSonarAxis] = useState<SonarAxis>(0);
 
   // UI feedback
+  const [previewVoyage, setPreviewVoyage] = useState<VoyageState>(INITIAL_VOYAGE);
+  const [liveVoyage, setLiveVoyage] = useState<VoyageState>(INITIAL_VOYAGE);
+  // Outcome of the last revealed leg (continue / sunk / auto-banked), or a manual bank.
+  const [lastVoyageEvent, setLastVoyageEvent] = useState<VoyageEvent | null>(null);
+
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const currentStats = mode === "preview" ? previewStats : liveStats;
+  const currentVoyage = mode === "preview" ? previewVoyage : liveVoyage;
+  const pingsLeft = SONAR_CHARGES - currentVoyage.pingsUsed;
   const activeReceipt = mode === "preview" ? previewActiveReceipt : liveActiveReceipt;
   const setActiveReceipt =
     mode === "preview" ? setPreviewActiveReceipt : setLiveActiveReceipt;
@@ -130,7 +150,9 @@ export function App() {
   const ewPreview = useMemo(() => analyzeAxisPreview(currentMailbags, 1), [currentMailbags]);
 
   const clueStrategy = useMemo(() => {
-    if (!activeReceipt || activeReceipt.decryptedClue === null) return null;
+    if (!activeReceipt || activeReceipt.decryptedClue === null || isBlindAxis(activeReceipt.sonarAxis)) {
+      return null;
+    }
     return analyzeClueOptions(
       activeReceipt.mailbags,
       activeReceipt.sonarAxis,
@@ -141,7 +163,7 @@ export function App() {
   const routeEval = useMemo(() => {
     if (
       !activeReceipt ||
-      activeReceipt.decryptedClue === null ||
+      (activeReceipt.decryptedClue === null && !isBlindAxis(activeReceipt.sonarAxis)) ||
       selectedDocks.length !== 2
     ) {
       return null;
@@ -179,6 +201,7 @@ export function App() {
     setLiveStats(synced.stats);
     setLiveNextHarbor(synced.nextHarbor);
     setLiveLeaderboard(synced.leaderboard);
+    setLiveVoyage(synced.voyage);
 
     // Merge on-chain revealed rounds without clobbering richer tx-hash receipts from this session
     setLiveHistory((prev) => {
@@ -261,8 +284,15 @@ export function App() {
     setErrorMsg(null);
     setSelectedDocks([]);
     setRightTab("receipt");
+    setLastVoyageEvent(null);
+    const blindLeg = isBlindAxis(sonarAxis);
+    if (!blindLeg && pingsLeft <= 0) {
+      setErrorMsg("No sonar charges left this voyage. Sail blind for 2x, or bank your hold.");
+      return;
+    }
 
     if (mode === "preview") {
+      setPreviewVoyage((v) => consumePing(v, sonarAxis));
       setBusyLabel("Casting on-chain FHE.randEuint8(4) fog…");
       await new Promise((r) => setTimeout(r, 240));
       const { receipt, secret } = createPreviewRound(
@@ -284,9 +314,12 @@ export function App() {
       if (!sepoliaContractAddress) {
         throw new Error("Enter the deployed Sepolia FogMailboat contract address.");
       }
-      setBusyLabel("Tx 1/3 · Submitting startRound() on Sepolia…");
+      setBusyLabel(
+        blindLeg ? "Tx 1/3 · Sailing blind: startRound() on Sepolia…" : "Tx 1/3 · Submitting startRound() on Sepolia…"
+      );
       const contract = getFogMailboatContract(sepoliaContractAddress, wallet.signer);
       const res = await startRoundLive(contract, sonarAxis);
+      setLiveVoyage((v) => consumePing(v, sonarAxis));
       const receipt: RoundReceiptRecord = {
         roundId: res.roundId,
         mode: "sepolia",
@@ -294,7 +327,7 @@ export function App() {
         playerRoundIndex: res.playerRoundIndex,
         mailbags: res.mailbags,
         sonarAxis,
-        phase: "clue_sealed",
+        phase: blindLeg ? "planning" : "clue_sealed",
         fogHandle: res.fogHandle,
         clueHandle: res.clueHandle,
         decryptedClue: null,
@@ -400,23 +433,20 @@ export function App() {
       setBusyLabel("Tx 2/3 · Locking 2-dock route on Sepolia…");
       const contract = getFogMailboatContract(sepoliaContractAddress, wallet.signer);
       const res = await commitRouteLive(contract, activeReceipt.roundId, dockA, dockB);
-      const evaluated =
-        activeReceipt.decryptedClue !== null
-          ? evaluateRouteSelection(
-              activeReceipt.mailbags,
-              activeReceipt.sonarAxis,
-              activeReceipt.decryptedClue,
-              dockA,
-              dockB
-            )
-          : null;
+      const evaluated = evaluateRouteSelection(
+        activeReceipt.mailbags,
+        activeReceipt.sonarAxis,
+        activeReceipt.decryptedClue,
+        dockA,
+        dockB
+      );
 
       setActiveReceipt({
         ...activeReceipt,
         phase: "committed",
         dockA,
         dockB,
-        routeKind: evaluated?.kind ?? null,
+        routeKind: evaluated.kind,
         commitStep: {
           txHash: res.txHash,
           gasUsed: res.gasUsed,
@@ -445,15 +475,22 @@ export function App() {
       setPreviewHistory((prev) => [finalReceipt, ...prev]);
       setPreviewSelectedReceiptId(finalReceipt.roundId);
 
+      const legScore = finalReceipt.score ?? 0;
+      const legHitFog = Boolean(finalReceipt.hitFog);
+      const voyageEvent = applyLegResult(previewVoyage, legScore, legHitFog);
+      setPreviewVoyage(voyageEvent.voyage);
+      setLastVoyageEvent(voyageEvent);
+      const bankedNow = voyageEvent.kind === "banked" ? voyageEvent.banked : 0;
+
       setPreviewStats((prev) => {
-        const score = finalReceipt.score ?? 0;
-        const hitFog = Boolean(finalReceipt.hitFog);
+        const score = legScore;
+        const hitFog = legHitFog;
         const nextStreak = hitFog ? 0 : prev.currentStreak + 1;
         return {
           roundsCompleted: prev.roundsCompleted + 1,
           successfulDeliveries: prev.successfulDeliveries + (hitFog ? 0 : 1),
           fogTurnbacks: prev.fogTurnbacks + (hitFog ? 1 : 0),
-          totalScore: prev.totalScore + score,
+          totalScore: prev.totalScore + bankedNow,
           bestRoundScore: Math.max(prev.bestRoundScore, score),
           currentStreak: nextStreak,
           bestStreak: Math.max(prev.bestStreak, nextStreak),
@@ -479,7 +516,8 @@ export function App() {
               activeReceipt.mailbags,
               activeReceipt.dockA,
               activeReceipt.dockB,
-              res.clearFogDock
+              res.clearFogDock,
+              isBlindAxis(activeReceipt.sonarAxis)
             )
           : null;
 
@@ -511,10 +549,12 @@ export function App() {
       ]);
       setLiveSelectedReceiptId(finalReceipt.roundId);
 
+      setLastVoyageEvent(applyLegResult(liveVoyage, res.score, res.hitFog));
       const synced = await fetchLiveStatsAndLeaderboard(contract, wallet.address);
       setLiveStats(synced.stats);
       setLiveNextHarbor(synced.nextHarbor);
       setLiveLeaderboard(synced.leaderboard);
+      setLiveVoyage(synced.voyage);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "revealAndScore failed.");
     } finally {
@@ -526,6 +566,42 @@ export function App() {
     setActiveReceipt(null);
     setSelectedDocks([]);
     setErrorMsg(null);
+    setLastVoyageEvent(null);
+    if (currentVoyage.pingsUsed >= SONAR_CHARGES) setSonarAxis(AXIS_BLIND);
+    else if (isBlindAxis(sonarAxis)) setSonarAxis(0);
+  };
+
+  const handleBankCargo = async () => {
+    if (currentVoyage.cargoAtSea <= 0) return;
+    setErrorMsg(null);
+
+    if (mode === "preview") {
+      const event = bankVoyage(previewVoyage);
+      setPreviewVoyage(event.voyage);
+      setPreviewStats((prev) => ({ ...prev, totalScore: prev.totalScore + event.banked }));
+      setPreviewActiveReceipt(null);
+      setPreviewSelectedDocks([]);
+      setLastVoyageEvent(event);
+      setSonarAxis(0);
+      return;
+    }
+
+    try {
+      if (!wallet) throw new Error("Connect your Sepolia wallet first.");
+      setBusyLabel("Returning to port · bankCargo() on Sepolia…");
+      const contract = getFogMailboatContract(sepoliaContractAddress, wallet.signer);
+      await bankCargoLive(contract);
+      const event = bankVoyage(liveVoyage);
+      setLiveActiveReceipt(null);
+      setLiveSelectedDocks([]);
+      setLastVoyageEvent(event);
+      setSonarAxis(0);
+      applySyncedLiveState(await fetchLiveStatsAndLeaderboard(contract, wallet.address));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "bankCargo failed.");
+    } finally {
+      setBusyLabel(null);
+    }
   };
 
   const handleResetPreview = () => {
@@ -534,6 +610,9 @@ export function App() {
     setPreviewHistory([]);
     setPreviewSelectedDocks([]);
     setPreviewStats(INITIAL_STATS);
+    setPreviewVoyage(INITIAL_VOYAGE);
+    setLastVoyageEvent(null);
+    setSonarAxis(0);
     setPreviewRoundCounter(1);
     setPreviewSecret(null);
     setErrorMsg(null);
@@ -701,7 +780,11 @@ export function App() {
             <div className="mb-4 flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono-code">
               {[
                 { key: "idle", label: "1. Sonar & Fog" },
-                { key: "clue_sealed", label: "2. 1-Bit Clue" },
+                {
+                  key: "clue_sealed",
+                  label:
+                    activeReceipt && isBlindAxis(activeReceipt.sonarAxis) ? "2. No Clue (Blind)" : "2. 1-Bit Clue",
+                },
                 { key: "planning", label: "3. Lock Route" },
                 { key: "committed", label: "4. KMS Verify" },
               ].map((s, idx) => {
@@ -732,24 +815,50 @@ export function App() {
               <div className="space-y-4">
                 <div>
                   <h2 className="font-display text-lg font-semibold text-[#f5efe6]">
-                    Choose Sonar Sweep Axis Before Leaving Port
+                    Leg {currentVoyage.legsSailed + 1} of {VOYAGE_LEGS} · Ping or Sail Blind?
                   </h2>
                   <p className="mt-1 text-xs leading-relaxed text-[#9cb4c9]">
-                    Exactly 1 dock will be secretly closed by fog via{" "}
-                    <code className="font-mono-code text-[#7dd3fc]">FHE.randEuint8(4)</code>.
-                    Your sonar ping reveals only <strong className="text-[#f3ede2]">1 bit</strong>{" "}
-                    (which half contains the fog) — encrypted exclusively for your wallet.
+                    Each leg, 1 dock is secretly closed by fog via{" "}
+                    <code className="font-mono-code text-[#7dd3fc]">FHE.randEuint8(4)</code>. A
+                    sonar ping reveals only <strong className="text-[#f3ede2]">1 bit</strong> (which
+                    half holds the fog), encrypted for your wallet alone. You get{" "}
+                    <strong className="text-[#f3ede2]">{SONAR_CHARGES} pings per voyage</strong>.
+                    Delivered mailbags ride in your hold until you return to port.{" "}
+                    <strong className="text-rose-200">Hit the fog and the whole hold sinks.</strong>
                   </p>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
+                {/* Voyage HUD */}
+                <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#1f3950] bg-[#091521] p-2.5 text-center font-mono-code text-[11px]">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-[#7c99b2]">Hold at sea</div>
+                    <div className="mt-0.5 text-lg font-bold text-[#f2c96b]">{currentVoyage.cargoAtSea}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-[#7c99b2]">Sonar pings</div>
+                    <div className="mt-0.5 text-lg font-bold text-[#7dd3fc]" aria-label={`${pingsLeft} pings left`}>
+                      {"●".repeat(Math.max(pingsLeft, 0))}
+                      <span className="text-[#2a4a66]">{"●".repeat(SONAR_CHARGES - Math.max(pingsLeft, 0))}</span>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-[#7c99b2]">Leg</div>
+                    <div className="mt-0.5 text-lg font-bold text-[#f3ede2]">
+                      {currentVoyage.legsSailed + 1}/{VOYAGE_LEGS}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3">
                   {[nsPreview, ewPreview].map((opt) => {
                     const active = sonarAxis === opt.axis;
+                    const noCharge = pingsLeft <= 0;
                     return (
                       <button
                         key={opt.axis}
                         onClick={() => setSonarAxis(opt.axis)}
-                        className={`rounded-xl border p-3.5 text-left transition ${
+                        disabled={noCharge}
+                        className={`rounded-xl border p-3.5 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${
                           active
                             ? "border-[#d9a441] bg-[#1a2b3b] shadow-[0_0_20px_rgba(217,164,65,0.14)]"
                             : "border-[#1f3950] bg-[#0a1724] hover:border-[#345978]"
@@ -759,8 +868,8 @@ export function App() {
                           <span className="text-sm font-semibold text-[#f5efe6]">
                             {opt.label}
                           </span>
-                          <span className="font-mono-code text-[11px] text-[#f2c96b]">
-                            EV {opt.expectedOptimalEv.toFixed(1)}
+                          <span className="font-mono-code text-[11px] text-[#7dd3fc]">
+                            {noCharge ? "no pings" : "1 ping"}
                           </span>
                         </div>
                         <div className="mt-1 text-[11px] text-[#8ba7bf]">
@@ -779,6 +888,25 @@ export function App() {
                       </button>
                     );
                   })}
+                  <button
+                    onClick={() => setSonarAxis(AXIS_BLIND)}
+                    className={`rounded-xl border p-3.5 text-left transition ${
+                      isBlindAxis(sonarAxis)
+                        ? "border-rose-400 bg-[#2a1720] shadow-[0_0_20px_rgba(244,63,94,0.16)]"
+                        : "border-[#1f3950] bg-[#0a1724] hover:border-[#6b3a4a]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 text-sm font-semibold text-[#f5efe6]">
+                        <EyeOff className="h-3.5 w-3.5 text-rose-300" /> Sail Blind
+                      </span>
+                      <span className="font-mono-code text-[11px] text-rose-200">2x</span>
+                    </div>
+                    <div className="mt-1 text-[11px] text-[#8ba7bf]">No ping, no clue. Saves a charge.</div>
+                    <div className="mt-2.5 border-t border-[#1d3549] pt-2 font-mono-code text-[10.5px] text-[#d9b3bd]">
+                      Any 2 docks clear half the time. Pays double.
+                    </div>
+                  </button>
                 </div>
 
                 <button
@@ -789,9 +917,22 @@ export function App() {
                   <Radio className="h-4 w-4" />
                   <span>
                     {busyLabel ??
-                      `Start Round #${currentStats.roundsCompleted + 1} · Cast Encrypted Fog (Tx 1/3)`}
+                      (isBlindAxis(sonarAxis)
+                        ? `Sail Leg ${currentVoyage.legsSailed + 1} Blind · Cast Encrypted Fog (Tx 1/3)`
+                        : `Ping & Sail Leg ${currentVoyage.legsSailed + 1} · Cast Encrypted Fog (Tx 1/3)`)}
                   </span>
                 </button>
+
+                {currentVoyage.cargoAtSea > 0 && (
+                  <button
+                    onClick={handleBankCargo}
+                    disabled={busyLabel !== null}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/50 bg-emerald-500/10 px-5 py-3 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-60"
+                  >
+                    <Ship className="h-4 w-4" />
+                    <span>Return to Port · Bank {currentVoyage.cargoAtSea} Mailbags</span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -828,9 +969,24 @@ export function App() {
               </div>
             )}
 
-            {/* STAGE 2: Planning Route — Safe vs Gamble Strategy */}
-            {activePhase === "planning" && clueStrategy && (
+            {/* STAGE 2: Planning Route — Safe vs Gamble Strategy (or blind run) */}
+            {activePhase === "planning" && (clueStrategy || (activeReceipt && isBlindAxis(activeReceipt.sonarAxis))) && (
               <div className="space-y-4">
+                {!clueStrategy && (
+                  <div className="rounded-xl border border-rose-400/35 bg-[#25141c] p-4">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-rose-100">
+                      <EyeOff className="h-4 w-4 text-rose-300" />
+                      <span>Blind Leg · Fog Sealed, No Clue</span>
+                    </div>
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#e2c9cf]">
+                      The fog dock is encrypted on-chain and nobody can read it, not you and not the
+                      house. Pick any 2 docks. Clear run pays{" "}
+                      <strong className="text-white">2x mailbags</strong>; one fogged dock sinks your{" "}
+                      <strong className="text-white">{currentVoyage.cargoAtSea}-bag hold</strong>.
+                    </p>
+                  </div>
+                )}
+                {clueStrategy && (
                 <div className="rounded-xl border border-sky-400/35 bg-[#0e2538] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono-code text-xs uppercase tracking-wider text-[#7dd3fc]">
@@ -868,8 +1024,7 @@ export function App() {
                       <div className="flex items-center justify-between text-xs font-semibold text-[#f7d887]">
                         <span>Fog Gamble (50%)</span>
                         <span className="font-mono-code">
-                          +{clueStrategy.bestGambleReward} or 0 (EV{" "}
-                          {clueStrategy.bestGambleEv.toFixed(1)})
+                          +{clueStrategy.bestGambleReward} or sink {currentVoyage.cargoAtSea}
                         </span>
                       </div>
                       <div className="mt-1 font-mono-code text-[11px] text-[#e7ca88]/85">
@@ -879,6 +1034,7 @@ export function App() {
                     </button>
                   </div>
                 </div>
+                )}
 
                 {/* Live Selection Assessment */}
                 {routeEval && selectedDocks.length === 2 ? (
@@ -886,7 +1042,7 @@ export function App() {
                     className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
                       routeEval.kind === "SAFE"
                         ? "border-teal-500/40 bg-teal-950/30 text-teal-200"
-                        : routeEval.kind === "GAMBLE"
+                        : routeEval.kind === "GAMBLE" || routeEval.kind === "BLIND"
                         ? "border-amber-500/40 bg-amber-950/30 text-amber-200"
                         : "border-rose-500/45 bg-rose-950/40 text-rose-200"
                     }`}
@@ -967,8 +1123,10 @@ export function App() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-display text-xl font-semibold text-white">
                       {activeReceipt.hitFog
-                        ? "Fog Turnback — 0 Mailbags Delivered"
-                        : `Safe Harbor Delivery · +${activeReceipt.score} Mailbags!`}
+                        ? "Fog! Turnback, and the Hold Sinks"
+                        : `Delivered · +${activeReceipt.score} Mailbags${
+                            isBlindAxis(activeReceipt.sonarAxis) ? " (Blind 2x)" : ""
+                          }`}
                     </h3>
                     <span className="rounded-full border border-white/15 bg-black/30 px-2.5 py-0.5 font-mono-code text-[11px] text-[#e2edf6]">
                       FOG WAS AT{" "}
@@ -990,13 +1148,53 @@ export function App() {
                   </p>
                 </div>
 
-                <button
-                  onClick={handlePrepareNextRound}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#d9a441] px-5 py-3.5 text-sm font-semibold text-[#08131d] transition hover:bg-[#e8b959]"
-                >
-                  <Compass className="h-4 w-4" />
-                  <span>Sail Next Voyage Round (New Harbor Chart)</span>
-                </button>
+                {lastVoyageEvent && (
+                  <div
+                    className={`rounded-xl border px-4 py-3 text-sm ${
+                      lastVoyageEvent.kind === "sunk"
+                        ? "border-rose-500/45 bg-rose-950/40 text-rose-100"
+                        : lastVoyageEvent.kind === "banked"
+                        ? "border-emerald-500/45 bg-emerald-950/35 text-emerald-100"
+                        : "border-[#d9a441]/40 bg-[#2a2112]/60 text-[#f7d887]"
+                    }`}
+                  >
+                    {lastVoyageEvent.kind === "sunk" &&
+                      (lastVoyageEvent.lost > 0
+                        ? `The hold went down with the boat: ${lastVoyageEvent.lost} unbanked mailbags lost. A new voyage starts with ${SONAR_CHARGES} fresh pings.`
+                        : `Fog on an empty hold: nothing lost but the leg. A new voyage starts with ${SONAR_CHARGES} fresh pings.`)}
+                    {lastVoyageEvent.kind === "banked" &&
+                      `Final leg done. Voyage auto-banked: +${lastVoyageEvent.banked} mailbags to your score.`}
+                    {lastVoyageEvent.kind === "continue" &&
+                      `Hold at sea: ${lastVoyageEvent.voyage.cargoAtSea} mailbags · ${
+                        SONAR_CHARGES - lastVoyageEvent.voyage.pingsUsed
+                      } pings left · leg ${lastVoyageEvent.voyage.legsSailed + 1} of ${VOYAGE_LEGS} next. Push on, or bank it?`}
+                  </div>
+                )}
+
+                <div className={`grid gap-2.5 ${currentVoyage.cargoAtSea > 0 ? "sm:grid-cols-2" : ""}`}>
+                  <button
+                    onClick={handlePrepareNextRound}
+                    disabled={busyLabel !== null}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#d9a441] px-5 py-3.5 text-sm font-semibold text-[#08131d] transition hover:bg-[#e8b959] disabled:opacity-60"
+                  >
+                    <Compass className="h-4 w-4" />
+                    <span>
+                      {currentVoyage.cargoAtSea > 0
+                        ? `Push On to Leg ${currentVoyage.legsSailed + 1}`
+                        : "Set Sail on a New Voyage"}
+                    </span>
+                  </button>
+                  {currentVoyage.cargoAtSea > 0 && (
+                    <button
+                      onClick={handleBankCargo}
+                      disabled={busyLabel !== null}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-5 py-3.5 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-500/25 disabled:opacity-60"
+                    >
+                      <Ship className="h-4 w-4" />
+                      <span>{busyLabel ?? `Return to Port · Bank ${currentVoyage.cargoAtSea}`}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -1007,28 +1205,29 @@ export function App() {
           {/* Captain Voyage KPI Strip */}
           <div className="grid grid-cols-4 gap-2.5 rounded-2xl border border-[#223d55] bg-[#0c1c2b]/95 p-3.5">
             <div className="rounded-xl bg-[#091521] p-2.5 text-center">
-              <div className="text-[10px] uppercase tracking-wider text-[#7c99b2]">Mailbags</div>
+              <div className="text-[10px] uppercase tracking-wider text-[#7c99b2]">Banked</div>
               <div className="font-display mt-0.5 text-2xl font-bold text-[#f2c96b]">
                 {currentStats.totalScore}
               </div>
             </div>
             <div className="rounded-xl bg-[#091521] p-2.5 text-center">
-              <div className="text-[10px] uppercase tracking-wider text-[#7c99b2]">Rounds</div>
+              <div className="text-[10px] uppercase tracking-wider text-[#7c99b2]">At Sea</div>
               <div className="font-display mt-0.5 text-2xl font-bold text-[#f3ede2]">
-                {currentStats.roundsCompleted}
+                {currentVoyage.cargoAtSea}
               </div>
             </div>
             <div className="rounded-xl bg-[#091521] p-2.5 text-center">
-              <div className="text-[10px] uppercase tracking-wider text-[#7c99b2]">Streak</div>
-              <div className="font-display mt-0.5 flex items-center justify-center gap-1 text-2xl font-bold text-emerald-300">
+              <div className="text-[10px] uppercase tracking-wider text-[#7c99b2]">Pings</div>
+              <div className="font-display mt-1 text-xl font-bold tracking-wider text-[#7dd3fc]">
+                {"●".repeat(Math.max(pingsLeft, 0))}
+                <span className="text-[#2a4a66]">{"●".repeat(SONAR_CHARGES - Math.max(pingsLeft, 0))}</span>
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#091521] p-2.5 text-center">
+              <div className="text-[10px] uppercase tracking-wider text-[#7c99b2]">Leg</div>
+              <div className="font-display mt-0.5 flex items-center justify-center gap-1 text-2xl font-bold text-[#f3ede2]">
                 <Flame className="h-4 w-4 text-amber-400" />
-                {currentStats.currentStreak}
-              </div>
-            </div>
-            <div className="rounded-xl bg-[#091521] p-2.5 text-center">
-              <div className="text-[10px] uppercase tracking-wider text-[#7c99b2]">Best</div>
-              <div className="font-display mt-0.5 text-2xl font-bold text-[#7dd3fc]">
-                {currentStats.bestRoundScore}
+                {Math.min(currentVoyage.legsSailed + (activeReceipt?.phase === "revealed" ? 0 : 1), VOYAGE_LEGS)}/{VOYAGE_LEGS}
               </div>
             </div>
           </div>

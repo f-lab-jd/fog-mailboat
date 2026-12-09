@@ -66,6 +66,11 @@
       "type": "error"
     },
     {
+      "inputs": [],
+      "name": "NoSonarChargesLeft",
+      "type": "error"
+    },
+    {
       "inputs": [
         {
           "internalType": "address",
@@ -79,6 +84,11 @@
         }
       ],
       "name": "NotRoundPlayer",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "NothingToBank",
       "type": "error"
     },
     {
@@ -96,6 +106,62 @@
       "inputs": [],
       "name": "ZamaProtocolUnsupported",
       "type": "error"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "player",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint16",
+          "name": "cargo",
+          "type": "uint16"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint8",
+          "name": "legsSailed",
+          "type": "uint8"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint32",
+          "name": "newTotalScore",
+          "type": "uint32"
+        }
+      ],
+      "name": "CargoBanked",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "player",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "roundId",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint16",
+          "name": "cargoLost",
+          "type": "uint16"
+        }
+      ],
+      "name": "CargoSunk",
+      "type": "event"
     },
     {
       "anonymous": false,
@@ -259,6 +325,19 @@
     },
     {
       "inputs": [],
+      "name": "BLIND_MULTIPLIER",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
       "name": "DOCK_COUNT",
       "outputs": [
         {
@@ -336,6 +415,32 @@
       "type": "function"
     },
     {
+      "inputs": [],
+      "name": "SONAR_CHARGES",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "VOYAGE_LEGS",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
       "inputs": [
         {
           "internalType": "address",
@@ -352,6 +457,13 @@
         }
       ],
       "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "bankCargo",
+      "outputs": [],
+      "stateMutability": "nonpayable",
       "type": "function"
     },
     {
@@ -375,6 +487,50 @@
       "name": "commitRoute",
       "outputs": [],
       "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint8[4]",
+          "name": "mailbags",
+          "type": "uint8[4]"
+        },
+        {
+          "internalType": "uint8",
+          "name": "dockA",
+          "type": "uint8"
+        },
+        {
+          "internalType": "uint8",
+          "name": "dockB",
+          "type": "uint8"
+        },
+        {
+          "internalType": "uint8",
+          "name": "clearFogDock",
+          "type": "uint8"
+        },
+        {
+          "internalType": "bool",
+          "name": "blind",
+          "type": "bool"
+        }
+      ],
+      "name": "computeLegScore",
+      "outputs": [
+        {
+          "internalType": "uint16",
+          "name": "score",
+          "type": "uint16"
+        },
+        {
+          "internalType": "bool",
+          "name": "hitFog",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "pure",
       "type": "function"
     },
     {
@@ -760,6 +916,62 @@
             }
           ],
           "internalType": "struct FogMailboat.RoundView",
+          "name": "",
+          "type": "tuple"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "player",
+          "type": "address"
+        }
+      ],
+      "name": "getVoyage",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "uint8",
+              "name": "legsSailed",
+              "type": "uint8"
+            },
+            {
+              "internalType": "uint8",
+              "name": "pingsUsed",
+              "type": "uint8"
+            },
+            {
+              "internalType": "uint16",
+              "name": "cargoAtSea",
+              "type": "uint16"
+            },
+            {
+              "internalType": "uint32",
+              "name": "voyagesBanked",
+              "type": "uint32"
+            },
+            {
+              "internalType": "uint32",
+              "name": "voyagesSunk",
+              "type": "uint32"
+            },
+            {
+              "internalType": "uint32",
+              "name": "cargoLost",
+              "type": "uint32"
+            },
+            {
+              "internalType": "uint16",
+              "name": "bestVoyage",
+              "type": "uint16"
+            }
+          ],
+          "internalType": "struct FogMailboat.VoyageState",
           "name": "",
           "type": "tuple"
         }

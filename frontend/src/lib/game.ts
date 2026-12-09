@@ -7,7 +7,87 @@ export const SEPOLIA_CHAIN_ID = 11155111;
 export const SEPOLIA_EXPLORER_URL = "https://sepolia.etherscan.io";
 
 export type DockIndex = 0 | 1 | 2 | 3;
-export type SonarAxis = 0 | 1; // 0 = NorthSouth, 1 = EastWest
+export type SonarAxis = 0 | 1 | 2; // 0 = NorthSouth, 1 = EastWest, 2 = Blind (no ping)
+export type PingAxis = 0 | 1;
+
+// Mirrors FogMailboat.VOYAGE_LEGS / SONAR_CHARGES / BLIND_MULTIPLIER.
+export const VOYAGE_LEGS = 5;
+export const SONAR_CHARGES = 3;
+export const BLIND_MULTIPLIER = 2;
+export const AXIS_BLIND: SonarAxis = 2;
+
+export function isBlindAxis(axis: SonarAxis): axis is 2 {
+  return axis === 2;
+}
+
+/** Mirrors FogMailboat.VoyageState. Only banked cargo reaches totalScore. */
+export interface VoyageState {
+  legsSailed: number;
+  pingsUsed: number;
+  cargoAtSea: number;
+  voyagesBanked: number;
+  voyagesSunk: number;
+  cargoLost: number;
+  bestVoyage: number;
+}
+
+export const INITIAL_VOYAGE: VoyageState = {
+  legsSailed: 0,
+  pingsUsed: 0,
+  cargoAtSea: 0,
+  voyagesBanked: 0,
+  voyagesSunk: 0,
+  cargoLost: 0,
+  bestVoyage: 0,
+};
+
+export type VoyageEvent =
+  | { kind: "continue"; voyage: VoyageState }
+  | { kind: "sunk"; voyage: VoyageState; lost: number }
+  | { kind: "banked"; voyage: VoyageState; banked: number };
+
+/** Mirrors the voyage bookkeeping inside FogMailboat.revealAndScore. */
+export function applyLegResult(voyage: VoyageState, score: number, hitFog: boolean): VoyageEvent {
+  if (hitFog) {
+    return {
+      kind: "sunk",
+      lost: voyage.cargoAtSea,
+      voyage: {
+        ...voyage,
+        legsSailed: 0,
+        pingsUsed: 0,
+        cargoAtSea: 0,
+        voyagesSunk: voyage.voyagesSunk + 1,
+        cargoLost: voyage.cargoLost + voyage.cargoAtSea,
+      },
+    };
+  }
+  const next = { ...voyage, cargoAtSea: voyage.cargoAtSea + score, legsSailed: voyage.legsSailed + 1 };
+  if (next.legsSailed >= VOYAGE_LEGS) return bankVoyage(next);
+  return { kind: "continue", voyage: next };
+}
+
+/** Mirrors FogMailboat.bankCargo / _bank. */
+export function bankVoyage(voyage: VoyageState): Extract<VoyageEvent, { kind: "banked" }> {
+  return {
+    kind: "banked",
+    banked: voyage.cargoAtSea,
+    voyage: {
+      ...voyage,
+      legsSailed: 0,
+      pingsUsed: 0,
+      cargoAtSea: 0,
+      voyagesBanked: voyage.voyagesBanked + 1,
+      bestVoyage: Math.max(voyage.bestVoyage, voyage.cargoAtSea),
+    },
+  };
+}
+
+export function consumePing(voyage: VoyageState, axis: SonarAxis): VoyageState {
+  if (isBlindAxis(axis)) return voyage;
+  if (voyage.pingsUsed >= SONAR_CHARGES) throw new Error("No sonar charges left this voyage. Sail blind or bank.");
+  return { ...voyage, pingsUsed: voyage.pingsUsed + 1 };
+}
 export type AppMode = "preview" | "sepolia";
 export type RoundPhase = "idle" | "clue_sealed" | "planning" | "committed" | "revealed";
 
@@ -108,7 +188,7 @@ export function previewHarbor(
 }
 
 export function getHalfDocks(
-  axis: SonarAxis,
+  axis: PingAxis,
   clue: boolean
 ): {
   foggedHalf: [DockIndex, DockIndex];
@@ -160,7 +240,7 @@ export interface ClueStrategySummary {
 
 export function analyzeClueOptions(
   mailbags: readonly [number, number, number, number],
-  axis: SonarAxis,
+  axis: PingAxis,
   clue: boolean
 ): ClueStrategySummary {
   const { foggedHalf, clearHalf, foggedLabel, clearLabel } = getHalfDocks(axis, clue);
@@ -191,7 +271,7 @@ export function analyzeClueOptions(
 }
 
 export interface AxisPreviewSummary {
-  axis: SonarAxis;
+  axis: PingAxis;
   label: string;
   splitDescription: string;
   branchA: { clueLabel: string; safeScore: number; gambleReward: number; gambleEv: number };
@@ -201,7 +281,7 @@ export interface AxisPreviewSummary {
 
 export function analyzeAxisPreview(
   mailbags: readonly [number, number, number, number],
-  axis: SonarAxis
+  axis: PingAxis
 ): AxisPreviewSummary {
   const optTrue = analyzeClueOptions(mailbags, axis, true);
   const optFalse = analyzeClueOptions(mailbags, axis, false);
@@ -229,7 +309,7 @@ export function analyzeAxisPreview(
   };
 }
 
-export type RouteRiskKind = "SAFE" | "GAMBLE" | "RECKLESS";
+export type RouteRiskKind = "SAFE" | "GAMBLE" | "RECKLESS" | "BLIND";
 
 export interface RouteEvaluation {
   kind: RouteRiskKind;
@@ -242,10 +322,20 @@ export interface RouteEvaluation {
 export function evaluateRouteSelection(
   mailbags: readonly [number, number, number, number],
   axis: SonarAxis,
-  clue: boolean,
+  clue: boolean | null,
   dockA: DockIndex,
   dockB: DockIndex
 ): RouteEvaluation {
+  if (isBlindAxis(axis) || clue === null) {
+    const potentialScore = (mailbags[dockA] + mailbags[dockB]) * BLIND_MULTIPLIER;
+    return {
+      kind: "BLIND",
+      successProbability: 0.5,
+      potentialScore,
+      expectedValue: potentialScore * 0.5,
+      summary: `Blind run: 1 of 4 docks is fogged, so this pair clears half the time. Pays ${potentialScore} (2x) or sinks the hold.`,
+    };
+  }
   const { foggedHalf } = getHalfDocks(axis, clue);
   const aInFog = foggedHalf.includes(dockA);
   const bInFog = foggedHalf.includes(dockB);
@@ -274,9 +364,7 @@ export function evaluateRouteSelection(
     successProbability: 0.5,
     potentialScore,
     expectedValue: potentialScore * 0.5,
-    summary: `50% for ${potentialScore} mailbags, 50% fog turnback (0) · EV ${(
-      potentialScore * 0.5
-    ).toFixed(1)}`,
+    summary: `Coin flip: ${potentialScore} mailbags if the fog sits on the other dock, or the whole hold sinks`,
   };
 }
 
@@ -284,12 +372,15 @@ export function computeDeterministicScore(
   mailbags: readonly [number, number, number, number],
   dockA: DockIndex,
   dockB: DockIndex,
-  clearFogDock: DockIndex
+  clearFogDock: DockIndex,
+  blind = false
 ): { score: number; hitFog: boolean } {
+  // Mirrors FogMailboat.computeLegScore.
   const hitFog = clearFogDock === dockA || clearFogDock === dockB;
+  const base = mailbags[dockA] + mailbags[dockB];
   return {
     hitFog,
-    score: hitFog ? 0 : mailbags[dockA] + mailbags[dockB],
+    score: hitFog ? 0 : blind ? base * BLIND_MULTIPLIER : base,
   };
 }
 

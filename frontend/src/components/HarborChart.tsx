@@ -32,7 +32,7 @@ export const HarborChart: React.FC<HarborChartProps> = ({
   onToggleDock,
 }) => {
   const halfInfo =
-    decryptedClue !== null ? getHalfDocks(sonarAxis, decryptedClue) : null;
+    decryptedClue !== null && sonarAxis !== 2 ? getHalfDocks(sonarAxis, decryptedClue) : null;
 
   const isInteractive = phase === "planning";
 
@@ -229,8 +229,8 @@ export const HarborChart: React.FC<HarborChartProps> = ({
             </>
           )}
 
-          {/* Sonar Axis Split Beam */}
-          {sonarAxis === 0 ? (
+          {/* Sonar Axis Split Beam (none on a blind leg) */}
+          {sonarAxis === 2 ? null : sonarAxis === 0 ? (
             <g>
               <line
                 x1="20"

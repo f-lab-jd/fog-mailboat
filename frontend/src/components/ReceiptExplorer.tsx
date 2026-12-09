@@ -73,9 +73,11 @@ export const ReceiptExplorer: React.FC<ReceiptExplorerProps> = ({ receipt }) => 
           receipt.mailbags,
           receipt.dockA,
           receipt.dockB,
-          receipt.revealedFogDock
+          receipt.revealedFogDock,
+          receipt.sonarAxis === 2
         )
       : null;
+  const blindLeg = receipt.sonarAxis === 2;
 
   const auditMatches =
     deterministicCheck !== null &&
@@ -182,7 +184,7 @@ export const ReceiptExplorer: React.FC<ReceiptExplorerProps> = ({ receipt }) => 
                 className="flex items-center gap-1 text-[#7dd3fc] hover:text-[#f2c96b]"
                 title={receipt.clueHandle}
               >
-                <span>{shortHex(receipt.clueHandle, 10, 6)}</span>
+                <span>{blindLeg ? "none (blind leg)" : shortHex(receipt.clueHandle, 10, 6)}</span>
                 <Copy className="h-3 w-3" />
                 {copiedKey === "clue" && <span className="text-emerald-400">copied</span>}
               </button>
@@ -190,7 +192,7 @@ export const ReceiptExplorer: React.FC<ReceiptExplorerProps> = ({ receipt }) => 
             <div className="flex items-center justify-between gap-2 pt-1 text-[10px]">
               <span className="inline-flex items-center gap-1 rounded bg-[#122638] px-1.5 py-0.5 text-[#93c5fd]">
                 <Lock className="h-2.5 w-2.5" />
-                ACL: fog=contract-only · clue=player-only
+                {blindLeg ? "ACL: fog=contract-only · no clue issued" : "ACL: fog=contract-only · clue=player-only"}
               </span>
               {receipt.startStep.txHash &&
                 (isSepolia ? (
@@ -227,7 +229,7 @@ export const ReceiptExplorer: React.FC<ReceiptExplorerProps> = ({ receipt }) => 
             <span className="font-mono-code text-[11px] text-[#8ba6bd]">
               {receipt.clueStep
                 ? `1 sig · 0 gas · ${receipt.clueStep.latencyMs}ms`
-                : "Awaiting signature"}
+                : blindLeg ? "Skipped · blind leg" : "Awaiting signature"}
             </span>
           </div>
           {receipt.decryptedClue !== null && (
@@ -357,7 +359,7 @@ export const ReceiptExplorer: React.FC<ReceiptExplorerProps> = ({ receipt }) => 
                     <div className="mt-1 text-[10px] text-emerald-200/85">
                       {deterministicCheck.hitFog
                         ? `Fog(${DOCKS[receipt.revealedFogDock].code}) ∈ {${DOCKS[receipt.dockA].code}, ${DOCKS[receipt.dockB].code}} ⇒ Turnback = 0 (matches on-chain ${receipt.score})`
-                        : `${DOCKS[receipt.dockA].code}(${receipt.mailbags[receipt.dockA]}) + ${DOCKS[receipt.dockB].code}(${receipt.mailbags[receipt.dockB]}) = ${deterministicCheck.score} (matches on-chain ${receipt.score})`}
+                        : `${DOCKS[receipt.dockA].code}(${receipt.mailbags[receipt.dockA]}) + ${DOCKS[receipt.dockB].code}(${receipt.mailbags[receipt.dockB]}) ${blindLeg ? " × 2 (blind)" : ""} = ${deterministicCheck.score} (matches on-chain ${receipt.score})`}
                     </div>
                   </div>
                 ) : (

@@ -9,6 +9,7 @@ import {
   type LeaderboardRow,
   type RoundReceiptRecord,
   type SonarAxis,
+  type VoyageState,
 } from "./game";
 
 export const FOG_MAILBOAT_ABI = FogMailboatArtifact.abi;
@@ -358,6 +359,20 @@ export async function commitRouteLive(
   };
 }
 
+/** Ends the voyage on-chain and moves the unbanked hold into totalScore. */
+export async function bankCargoLive(
+  contract: ethers.Contract
+): Promise<{ txHash: string; gasUsed: number; latencyMs: number }> {
+  const t0 = performance.now();
+  const tx = await contract.bankCargo();
+  const receipt = await tx.wait();
+  return {
+    txHash: receipt.hash,
+    gasUsed: Number(receipt.gasUsed),
+    latencyMs: Math.round(performance.now() - t0),
+  };
+}
+
 export async function revealAndScoreLive(
   contract: ethers.Contract,
   roundId: number,
@@ -446,9 +461,12 @@ export interface OnChainRoundView {
  */
 export function roundViewToReceipt(raw: OnChainRoundView): RoundReceiptRecord {
   const statusNum = Number(raw.status);
+  const blindLeg = Number(raw.sonarAxis) === 2;
   const phase =
     statusNum === 1
-      ? "clue_sealed"
+      ? blindLeg
+        ? "planning"
+        : "clue_sealed"
       : statusNum === 2
       ? "committed"
       : statusNum === 3
@@ -484,12 +502,13 @@ export function roundViewToReceipt(raw: OnChainRoundView): RoundReceiptRecord {
     score !== null &&
     hitFog !== null
   ) {
-    const check = computeDeterministicScore(mailbags, dockA, dockB, revealedFogDock);
+    const check = computeDeterministicScore(mailbags, dockA, dockB, revealedFogDock, blindLeg);
     auditVerified = check.score === score && check.hitFog === hitFog;
-    const derivedClue =
-      sonarAxis === 0
-        ? revealedFogDock < 2
-        : revealedFogDock === 0 || revealedFogDock === 2;
+    const derivedClue = blindLeg
+      ? null
+      : sonarAxis === 0
+      ? revealedFogDock < 2
+      : revealedFogDock === 0 || revealedFogDock === 2;
     routeKind = evaluateRouteSelection(mailbags, sonarAxis, derivedClue, dockA, dockB).kind;
   }
 
@@ -553,14 +572,26 @@ export async function fetchLiveStatsAndLeaderboard(
   leaderboard: LeaderboardRow[];
   activeRound: RoundReceiptRecord | null;
   recentRevealedRounds: RoundReceiptRecord[];
+  voyage: VoyageState;
 }> {
-  const [rawStats, rawHarbor, rawBoard, activeRoundId, rawRecent] = await Promise.all([
+  const [rawStats, rawHarbor, rawBoard, activeRoundId, rawRecent, rawVoyage] = await Promise.all([
     contract.getPlayerStats(playerAddress),
     contract.previewNextHarbor(playerAddress),
     contract.getLeaderboard(10),
     contract.activeRoundByPlayer(playerAddress),
     contract.getRecentRoundsByPlayer(playerAddress, 20),
+    contract.getVoyage(playerAddress),
   ]);
+
+  const voyage: VoyageState = {
+    legsSailed: Number(rawVoyage.legsSailed),
+    pingsUsed: Number(rawVoyage.pingsUsed),
+    cargoAtSea: Number(rawVoyage.cargoAtSea),
+    voyagesBanked: Number(rawVoyage.voyagesBanked),
+    voyagesSunk: Number(rawVoyage.voyagesSunk),
+    cargoLost: Number(rawVoyage.cargoLost),
+    bestVoyage: Number(rawVoyage.bestVoyage),
+  };
 
   const stats: CaptainStats = {
     roundsCompleted: Number(rawStats.roundsCompleted),
@@ -613,5 +644,5 @@ export async function fetchLiveStatsAndLeaderboard(
     }
   }
 
-  return { stats, nextHarbor, leaderboard, activeRound, recentRevealedRounds };
+  return { stats, nextHarbor, leaderboard, activeRound, recentRevealedRounds, voyage };
 }

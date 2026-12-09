@@ -1,6 +1,7 @@
 import {
   computeDeterministicScore,
   evaluateRouteSelection,
+  isBlindAxis,
   previewHarbor,
   type CaptainStats,
   type DockIndex,
@@ -57,9 +58,11 @@ export function createPreviewRound(
   const mailbags = previewHarbor(PREVIEW_CAPTAIN_ADDRESS, playerRoundIndex);
   const secretFogDock = drawSecureDock();
 
-  // Simulated handles mirror FHEVM 32-byte ciphertext handles (type byte embedded)
+  // Simulated handles mirror FHEVM 32-byte ciphertext handles (type byte embedded).
+  // A blind leg has no clue ciphertext at all (handle 0), exactly like the contract.
+  const blind = isBlindAxis(axis);
   const fogHandle = randomHex(32);
-  const clueHandle = randomHex(32);
+  const clueHandle = blind ? "0x" + "00".repeat(32) : randomHex(32);
 
   const gasJitter = Math.floor(Math.random() * 14_000) - 7_000;
 
@@ -70,7 +73,7 @@ export function createPreviewRound(
     playerRoundIndex,
     mailbags,
     sonarAxis: axis,
-    phase: "clue_sealed",
+    phase: blind ? "planning" : "clue_sealed",
     fogHandle,
     clueHandle,
     decryptedClue: null,
@@ -126,17 +129,20 @@ export function commitPreviewRoute(
   dockA: DockIndex,
   dockB: DockIndex
 ): RoundReceiptRecord {
-  const evalResult =
-    receipt.decryptedClue !== null
-      ? evaluateRouteSelection(receipt.mailbags, receipt.sonarAxis, receipt.decryptedClue, dockA, dockB)
-      : null;
+  const evalResult = evaluateRouteSelection(
+    receipt.mailbags,
+    receipt.sonarAxis,
+    receipt.decryptedClue,
+    dockA,
+    dockB
+  );
 
   return {
     ...receipt,
     phase: "committed",
     dockA,
     dockB,
-    routeKind: evalResult?.kind ?? null,
+    routeKind: evalResult.kind,
     commitStep: {
       txHash: randomHex(32),
       gasUsed: BENCHMARK_GAS.commitRoute + Math.floor(Math.random() * 400),
@@ -159,7 +165,8 @@ export function revealPreviewRound(
     receipt.mailbags,
     receipt.dockA,
     receipt.dockB,
-    secret.secretFogDock
+    secret.secretFogDock,
+    isBlindAxis(receipt.sonarAxis)
   );
 
   return {

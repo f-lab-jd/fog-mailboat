@@ -137,6 +137,15 @@ async function main() {
     );
   }
 
+  // Return to port so delivered mailbags count toward totalScore (unbanked cargo is at risk).
+  const voyage = await contract.getVoyage(captain.address);
+  if (voyage.cargoAtSea > 0n) {
+    const bankTx = await contract.connect(captain).bankCargo();
+    const bankRec = await bankTx.wait();
+    console.log(`Banked  : ${voyage.cargoAtSea} mailbags after ${voyage.legsSailed} legs (gas=${bankRec?.gasUsed})\n`);
+    txLog.push({ round: 0, step: "bankCargo", hash: bankTx.hash, gasUsed: String(bankRec?.gasUsed) });
+  }
+
   const stats = await contract.getPlayerStats(captain.address);
   console.log("Final Captain Voyage Stats:", {
     roundsCompleted: Number(stats.roundsCompleted),
