@@ -515,5 +515,44 @@ describe("FogMailboat (FHEVM Confidential Gaming)", function () {
         "ActiveRoundInProgress"
       );
     });
+
+    it("lets a stuck leg be abandoned before commit at the price of sinking the hold", async function () {
+      await playSafeLeg(alice);
+      const hold = Number((await contract.getVoyage(alice.address)).cargoAtSea);
+      expect(hold).to.be.gt(0);
+
+      await (await contract.connect(alice).startRound(AXIS_NS)).wait();
+      const roundId = await contract.activeRoundByPlayer(alice.address);
+      await expect(contract.connect(bob).abandonRound(roundId)).to.be.revertedWithCustomError(
+        contract,
+        "NotRoundPlayer"
+      );
+      await expect(contract.connect(alice).abandonRound(roundId))
+        .to.emit(contract, "CargoSunk")
+        .withArgs(alice.address, roundId, hold);
+
+      expect(await contract.activeRoundByPlayer(alice.address)).to.equal(0n);
+      const voyage = await contract.getVoyage(alice.address);
+      expect(Number(voyage.cargoAtSea)).to.equal(0);
+      expect(Number(voyage.pingsUsed)).to.equal(0);
+      // Fog was never made publicly decryptable.
+      const round = await contract.getRound(roundId);
+      let sealed = false;
+      try {
+        await fhevm.publicDecrypt([round.fogHandle]);
+      } catch {
+        sealed = true;
+      }
+      expect(sealed).to.equal(true);
+
+      // Committed routes cannot be abandoned (anyone can finish the reveal instead).
+      await (await contract.connect(alice).startRound(AXIS_NS)).wait();
+      const next = await contract.activeRoundByPlayer(alice.address);
+      await (await contract.connect(alice).commitRoute(next, 0, 1)).wait();
+      await expect(contract.connect(alice).abandonRound(next)).to.be.revertedWithCustomError(
+        contract,
+        "InvalidRoundStatus"
+      );
+    });
   });
 });

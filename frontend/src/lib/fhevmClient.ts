@@ -359,6 +359,16 @@ export async function commitRouteLive(
   };
 }
 
+/** Gives up a leg before its route is committed. Costs the whole unbanked hold. */
+export async function abandonRoundLive(
+  contract: ethers.Contract,
+  roundId: number
+): Promise<{ txHash: string; gasUsed: number }> {
+  const tx = await contract.abandonRound(roundId);
+  const receipt = await tx.wait();
+  return { txHash: receipt.hash, gasUsed: Number(receipt.gasUsed) };
+}
+
 /** Ends the voyage on-chain and moves the unbanked hold into totalScore. */
 export async function bankCargoLive(
   contract: ethers.Contract

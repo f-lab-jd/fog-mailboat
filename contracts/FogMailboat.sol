@@ -180,6 +180,8 @@ contract FogMailboat is ZamaEthereumConfig {
 
     event CargoSunk(address indexed player, uint256 indexed roundId, uint16 cargoLost);
 
+    event RoundAbandoned(address indexed player, uint256 indexed roundId);
+
     // -------------------------------------------------------------------------
     // Storage
     // -------------------------------------------------------------------------
@@ -395,6 +397,38 @@ contract FogMailboat is ZamaEthereumConfig {
             hitFog,
             stats.totalScore
         );
+    }
+
+    /**
+     * @notice Escape hatch for a leg whose clue cannot be decrypted (e.g. relayer outage).
+     *         Only allowed before the route is committed, and it costs the same as hitting
+     *         the fog: the whole unbanked hold sinks. So abandoning after reading a bad clue
+     *         is never better than sailing. The fog stays sealed forever.
+     */
+    function abandonRound(uint256 roundId) external {
+        Round storage r = _rounds[roundId];
+        if (r.id == 0) revert RoundNotFound(roundId);
+        if (r.player != msg.sender) revert NotRoundPlayer(msg.sender, r.player);
+        if (r.status != RoundStatus.Active) {
+            revert InvalidRoundStatus(r.status, RoundStatus.Active);
+        }
+        r.status = RoundStatus.Revealed;
+        r.hitFog = true;
+        r.revealedAt = uint64(block.timestamp);
+        activeRoundByPlayer[msg.sender] = 0;
+
+        PlayerStats storage stats = _playerStats[msg.sender];
+        stats.roundsCompleted += 1;
+        stats.fogTurnbacks += 1;
+        stats.currentStreak = 0;
+
+        VoyageState storage voyage = _voyages[msg.sender];
+        uint16 lost = voyage.cargoAtSea;
+        voyage.cargoLost += lost;
+        voyage.voyagesSunk += 1;
+        _resetVoyage(voyage);
+        emit CargoSunk(msg.sender, roundId, lost);
+        emit RoundAbandoned(msg.sender, roundId);
     }
 
     /**

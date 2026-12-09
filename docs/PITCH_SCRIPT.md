@@ -76,8 +76,8 @@ Click **Safe Channel** → **Lock 2-Dock Route** → confirm → **Verify KMS Pr
 
 > "On a normal blockchain, this game breaks.
 > The fog would sit in public storage. Anyone could read it and never sink.
-> With commit-reveal, the house would know the fog.
-> With F. H. E., the fog is encrypted on-chain. The house can't see it. I can't see it.
+> With F. H. E., the fog is drawn inside my own transaction, and it stays encrypted.
+> No oracle, no trusted house. Nobody can read it, not even the contract owner.
 > I get one bit, only for me. And the fog opens only after my route is locked."
 
 ### 5. Proof — `2:15–2:35` (≈40 words)
@@ -86,7 +86,7 @@ Click **Safe Channel** → **Lock 2-Dock Route** → confirm → **Verify KMS Pr
 
 > "Every leg is verifiable. The receipt links every transaction on Etherscan.
 > Anyone can recompute the score from public events.
-> The contract has eleven tests. They cover the random draw, the access rules, fake proofs, and the voyage rules."
+> The contract has twelve tests. They cover the random draw, the access rules, fake proofs, and the voyage rules."
 
 ### 6. Close — `2:35–2:45` (≈20 words)
 

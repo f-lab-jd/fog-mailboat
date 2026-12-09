@@ -33,9 +33,8 @@ Push on, or return to port and bank it?
 ## Post 3 (why FHE)
 
 Public chain: the fog sits in storage. Anyone reads it and never sinks.
-Commit-reveal: the house knows the fog.
 
-FHEVM: fog = FHE.randEuint8(4), readable only by the contract. Your 1-bit clue is FHE.allow'd to you alone. Fog opens only after you lock a route.
+FHEVM: fog = FHE.randEuint8(4), drawn in your own tx, readable by no one. No oracle, no trusted house. Your 1-bit clue is FHE.allow'd to you alone. Fog opens only after you lock a route.
 
 ---
 
@@ -46,7 +45,7 @@ Every leg is checkable:
 • reveal verified on-chain with FHE.checkSignatures
 • Receipt panel links every Sepolia tx
 • anyone can recompute the score from events
-• 11 contract tests: randomness, ACL, forged proofs, voyage rules
+• 12 contract tests: randomness, ACL, forged proofs, voyage rules
 
 [ATTACH: docs/screenshots/03-kms-reveal-and-audit.png]
 

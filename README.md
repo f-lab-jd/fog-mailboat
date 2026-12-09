@@ -92,6 +92,7 @@ sequenceDiagram
 | Independent judge score audit | Pure `computeLegScore(mailbags, dockA, dockB, clearFogDock, blind)` + event logs | `test/FogMailboat.test.ts` & UI Receipt Explorer |
 | Max 3 sonar pings per voyage; blind legs issue no clue at all | `NoSonarChargesLeft()` revert; blind leg never calls `FHE.allow` (clue handle = 0) | `test/FogMailboat.test.ts` (section 6) |
 | Fog hit sinks the whole unbanked hold; leg 5 auto-banks; only banked cargo scores | `revealAndScore` voyage bookkeeping + `bankCargo()` | `test/FogMailboat.test.ts` (section 6) |
+| A stuck leg (e.g. relayer outage before commit) never softlocks the wallet, and abandoning is never better than sailing | `abandonRound()` only while `Active`; sinks the hold like a fog hit; fog stays sealed | `test/FogMailboat.test.ts` (section 6) |
 
 ---
 
@@ -131,7 +132,7 @@ npm --prefix frontend install
 npm run compile
 npm test
 ```
-Expected result: **11 passing** tests covering randomness, strict ACL isolation, safe vs gamble payoff math, route immutability, forged KMS proof rejection, leaderboard ranking, and the voyage rules (ping limit, blind 2x, sinking hold, auto-bank, bank guards).
+Expected result: **12 passing** tests covering randomness, strict ACL isolation, safe vs gamble payoff math, route immutability, forged KMS proof rejection, leaderboard ranking, and the voyage rules (ping limit, blind 2x, sinking hold, auto-bank, bank guards, abandon-before-commit escape hatch).
 
 ### 3. Run End-to-End Local Hardhat FHEVM Node Playtest
 In terminal 1, start the local Hardhat FHEVM node:

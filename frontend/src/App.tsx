@@ -57,6 +57,7 @@ import {
 } from "./lib/simulationEngine";
 import {
   DEFAULT_SEPOLIA_CONTRACT,
+  abandonRoundLive,
   bankCargoLive,
   commitRouteLive,
   connectSepoliaWallet,
@@ -571,6 +572,42 @@ export function App() {
     else if (isBlindAxis(sonarAxis)) setSonarAxis(0);
   };
 
+  // Escape hatch when the clue cannot be decrypted (relayer outage). Same cost as hitting fog.
+  const handleAbandonLeg = async () => {
+    if (!activeReceipt) return;
+    setErrorMsg(null);
+    const lostEvent = applyLegResult(currentVoyage, 0, true);
+    if (mode === "preview") {
+      setPreviewVoyage(lostEvent.voyage);
+      setPreviewActiveReceipt(null);
+      setPreviewSelectedDocks([]);
+      setPreviewStats((prev) => ({
+        ...prev,
+        roundsCompleted: prev.roundsCompleted + 1,
+        fogTurnbacks: prev.fogTurnbacks + 1,
+        currentStreak: 0,
+      }));
+      setLastVoyageEvent(lostEvent);
+      setSonarAxis(0);
+      return;
+    }
+    try {
+      if (!wallet) throw new Error("Connect your Sepolia wallet first.");
+      setBusyLabel("Abandoning leg · abandonRound() on Sepolia…");
+      const contract = getFogMailboatContract(sepoliaContractAddress, wallet.signer);
+      await abandonRoundLive(contract, activeReceipt.roundId);
+      setLiveActiveReceipt(null);
+      setLiveSelectedDocks([]);
+      setLastVoyageEvent(lostEvent);
+      setSonarAxis(0);
+      applySyncedLiveState(await fetchLiveStatsAndLeaderboard(contract, wallet.address));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "abandonRound failed.");
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
   const handleBankCargo = async () => {
     if (currentVoyage.cargoAtSea <= 0) return;
     setErrorMsg(null);
@@ -828,6 +865,20 @@ export function App() {
                   </p>
                 </div>
 
+                {lastVoyageEvent && lastVoyageEvent.kind !== "continue" && (
+                  <div
+                    className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                      lastVoyageEvent.kind === "sunk"
+                        ? "border-rose-500/40 bg-rose-950/35 text-rose-100"
+                        : "border-emerald-500/40 bg-emerald-950/30 text-emerald-100"
+                    }`}
+                  >
+                    {lastVoyageEvent.kind === "sunk"
+                      ? `Leg abandoned: the ${lastVoyageEvent.lost}-bag hold is lost. New voyage, ${SONAR_CHARGES} fresh pings.`
+                      : `Back in port: +${lastVoyageEvent.banked} mailbags banked. New voyage, ${SONAR_CHARGES} fresh pings.`}
+                  </div>
+                )}
+
                 {/* Voyage HUD */}
                 <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#1f3950] bg-[#091521] p-2.5 text-center font-mono-code text-[11px]">
                   <div>
@@ -965,6 +1016,13 @@ export function App() {
                   <span>
                     {busyLabel ?? "Sign & Decrypt 1-Bit Sonar Clue (EIP-712 · 0 Gas)"}
                   </span>
+                </button>
+                <button
+                  onClick={handleAbandonLeg}
+                  disabled={busyLabel !== null}
+                  className="w-full text-center text-[11px] text-[#8aa5bc] underline decoration-dotted underline-offset-2 hover:text-rose-200 disabled:opacity-50"
+                >
+                  Clue stuck? Abandon this leg (sinks your {currentVoyage.cargoAtSea}-bag hold)
                 </button>
               </div>
             )}
