@@ -1,70 +1,63 @@
 # Fog Mailboat — X Thread Draft (Season 5 Confidential Gaming)
 
-> **Pre-Publish Checklist (DO NOT POST UNTIL SEPOLIA DEPLOY + DEMO URL + VIDEO ARE LIVE)**
-> - Keep the public GitHub repo name and live demo domain strictly as **`fog-mailboat`** (never include `"zama"` in project title, repo name, or domain).
-> - Replace `[DEMO_URL]`, `[REPO_URL]`, `[SEPOLIA_ADDR]`, `[TX_URL]`, and update the measured Sepolia gas figure after live deploy.
-> - Attach JD's real-person **≤ 3 min video pitch** to Tweet 1 (posting on X is preferred by the submission form).
-> - Every tweet below is strictly **≤ 270 characters** (verified).
+> **Do not post until:** Sepolia deploy is live, the demo URL points at it, and JD's real-voice video is ready.
+> Replace `[DEMO_URL]`, `[REPO_URL]`, `[SEPOLIA_ADDR]`, `[TX_URL]` before posting. Every post below is ≤ 270 characters (checked with `scripts/check-thread-length.mjs`).
+> Never put "zama" in the project name, repo name, or domain. Tagging @zama and the hashtag is fine.
 
 ---
 
-## Tweet 1 (Hook + Real-Person Pitch Video)
+## Post 1 (hook + video)
 
-Meet Fog Mailboat — a hidden-information maritime game for #ZamaDeveloperProgram Season 5 (@zama).
+Fog Mailboat: a push-your-luck boat game for #ZamaDeveloperProgram Season 5 @zama
 
-4 docks show mailbags (5, 1, 1, 2). 1 dock is secretly closed by on-chain fog.
+One dock is hidden in fog. Sail into it and your whole hold sinks.
 
-On a public chain, storage leaks it. With FHEVM, the risk is real. ⛵🌫️
+Nobody knows where the fog is. Not you, not the house, not the chain. ⛵🌫️
 
-[ATTACH JD's REAL-HUMAN PITCH VIDEO HERE]
-
----
-
-## Tweet 2 (The 1-Bit Sonar Dilemma)
-
-How a round plays:
-
-1) Pick N/S or E/W sonar
-2) `FHE.randEuint8(4)` draws secret fog on-chain
-3) Decrypt ONLY a 1-bit clue via EIP-712 ("Fog in NORTH")
-4) Take Safe (3 guaranteed) or Gamble across fog (7 or 0 turnback)
-
-Even the player can't peek before sailing.
+[ATTACH JD'S REAL-VOICE VIDEO]
 
 ---
 
-## Tweet 3 (Strict FHEVM Flow & KMS Audit)
+## Post 2 (how it plays)
 
-3 txs, 1 private decrypt signature:
+A voyage = 5 legs.
 
-• `startRound(axis)`: contract-only `fogDock`, player-only 1-bit `FHE.allow`
-• `commitRoute(roundId, dockA, dockB)`: locks route & unlocks public decrypt
-• `revealAndScore(roundId, clearFogDock, proof)`: `FHE.checkSignatures`
+Each leg: pick 2 docks, collect their mail.
+Before sailing, ping sonar: 1 encrypted bit tells you which half holds the fog.
+Only 3 pings per voyage. Or sail blind for 2x.
 
-[ATTACH SCREENSHOT: docs/screenshots/03-kms-reveal-and-audit.png]
-
----
-
-## Tweet 4 (Honest FHEVM UX Telemetry)
-
-Every round includes a live Verifiable Receipt Explorer:
-
-• Original `euint8` fog & `ebool` clue handles + ACL trace
-• Deterministic score audit vs on-chain events
-• Gas & latency (Hardhat FHEVM benchmarks: ~650k gas / 3 txs; update w/ live Sepolia gas)
-
-[ATTACH SCREENSHOT: docs/screenshots/02-clue-and-route-planning.png]
+Push on, or return to port and bank it?
 
 ---
 
-## Tweet 5 (Links + Mandatory Disclaimer)
+## Post 3 (why FHE)
 
-Try Fog Mailboat (Preview or Sepolia Live):
+Public chain: the fog sits in storage. Anyone reads it and never sinks.
+Commit-reveal: the house knows the fog.
+
+FHEVM: fog = FHE.randEuint8(4), readable only by the contract. Your 1-bit clue is FHE.allow'd to you alone. Fog opens only after you lock a route.
+
+---
+
+## Post 4 (verifiable)
+
+Every leg is checkable:
+
+• reveal verified on-chain with FHE.checkSignatures
+• Receipt panel links every Sepolia tx
+• anyone can recompute the score from events
+• 11 contract tests: randomness, ACL, forged proofs, voyage rules
+
+[ATTACH: docs/screenshots/03-kms-reveal-and-audit.png]
+
+---
+
+## Post 5 (links + disclaimer)
+
+Play (no wallet needed for Preview, Sepolia for live):
 🌐 [DEMO_URL]
 💻 [REPO_URL]
 📜 [SEPOLIA_ADDR]
 🧾 [TX_URL]
 
-@zama #ZamaDeveloperProgram
-
-Disclaimer: This project is not audited, endorsed or operated by Zama. Use at your own risk.
+This project is not audited, endorsed or operated by Zama. Use at your own risk.

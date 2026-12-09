@@ -6,13 +6,25 @@
 
 Players fire **one sonar ping** along either the North/South or East/West axis, receive **only a 1-bit encrypted clue** authorized exclusively to their wallet via `FHE.allow`, and then face a genuine risk/reward decision before locking a 2-dock route on-chain and verifying the KMS decryption proof deterministically.
 
+## How to Play: a Push-Your-Luck Voyage
+
+| Rule | What it means |
+|---|---|
+| **5 legs per voyage** | Each leg draws a fresh encrypted fog dock. Pick 2 docks; if neither is fogged you collect their mailbags. |
+| **3 sonar pings per voyage** | A ping returns 1 private bit: which half of the harbor holds the fog. Spend them wisely. |
+| **Sail blind for 2x** | Skip the ping: no clue, any pair clears 50% of the time, and a clear run pays double. |
+| **The hold is at risk** | Delivered mail rides unbanked in your hold. Hit the fog and **the whole hold sinks**, not just that leg. |
+| **Return to port** | `bankCargo()` ends the voyage and moves the hold into your score. Leg 5 banks automatically. Only banked mail reaches the leaderboard. |
+
+So every leg asks the same question with rising stakes: spend a ping or save it, take the safe pair or the big one, push on or go home. FHE is what makes that question real: the fog is unknown to everyone, including the contract owner, until your route is locked.
+
 ---
 
 ## Visual Walkthrough
 
-| 1. Opening Harbor Chart & Sonar Selection | 2. 1-Bit Encrypted Clue & Risk/Reward Plotting | 3. KMS Proof Reveal & Deterministic Audit |
-|---|---|---|
-| ![Opening Harbor Chart](docs/screenshots/01-harbor-start.png) | ![Clue and Route Planning](docs/screenshots/02-clue-and-route-planning.png) | ![KMS Reveal and Audit](docs/screenshots/03-kms-reveal-and-audit.png) |
+| 1. Leg 1: ping or sail blind? | 2. Private 1-bit clue, hold at risk | 3. KMS reveal: push on or bank? | 4. Blind leg pays 2x |
+|---|---|---|---|
+| ![Opening Harbor Chart](docs/screenshots/01-harbor-start.png) | ![Clue and Route Planning](docs/screenshots/02-clue-and-route-planning.png) | ![KMS Reveal and Audit](docs/screenshots/03-kms-reveal-and-audit.png) | ![Blind leg](docs/screenshots/05-blind-leg-2x.png) |
 
 ---
 
@@ -61,6 +73,10 @@ sequenceDiagram
     Web->>Contract: Tx 3 · revealAndScore(roundId, clearFogDock, proof)
     Note over Contract: FHE.checkSignatures(handles, abi.encode(clearFogDock), proof)<br/>Deterministic score & leaderboard update
     Contract-->>Web: Emit RoundRevealed(clearFogDock, score, hitFog)
+    Note over Contract: Hold += score (blind legs x2)<br/>fog hit => CargoSunk, hold = 0<br/>leg 5 => auto-bank
+    Player->>Web: Push on, or Return to Port
+    Web->>Contract: bankCargo() (optional)
+    Contract-->>Web: Emit CargoBanked(cargo, legs, newTotalScore)
 ```
 
 ### Confidentiality & Security Guarantees (Proven by Automated Tests)
@@ -73,7 +89,9 @@ sequenceDiagram
 | Public decryption blocked before route lock | `FHE.makePubliclyDecryptable` called only inside `commitRoute` | `test/FogMailboat.test.ts` |
 | Route cannot be changed after commit/reveal | Strict `RoundStatus` state machine (`Active → RouteCommitted → Revealed`) | `test/FogMailboat.test.ts` |
 | Forged cleartext / tampered KMS proof rejected | `FHE.checkSignatures(handles, abi.encode(clearFogDock), proof)` | `test/FogMailboat.test.ts` |
-| Independent judge score audit | Pure `computeScore(mailbags, dockA, dockB, clearFogDock)` + event logs | `test/FogMailboat.test.ts` & UI Receipt Explorer |
+| Independent judge score audit | Pure `computeLegScore(mailbags, dockA, dockB, clearFogDock, blind)` + event logs | `test/FogMailboat.test.ts` & UI Receipt Explorer |
+| Max 3 sonar pings per voyage; blind legs issue no clue at all | `NoSonarChargesLeft()` revert; blind leg never calls `FHE.allow` (clue handle = 0) | `test/FogMailboat.test.ts` (section 6) |
+| Fog hit sinks the whole unbanked hold; leg 5 auto-banks; only banked cargo scores | `revealAndScore` voyage bookkeeping + `bankCargo()` | `test/FogMailboat.test.ts` (section 6) |
 
 ---
 
@@ -86,12 +104,13 @@ Measured on Hardhat FHEVM (`contracts/FogMailboat.sol`, Solidity `0.8.24`, Cancu
 | Step | Action | Gas Used (Measured) | Wallet Signatures |
 |---|---|---:|---|
 | Contract Deploy | `FogMailboat` deployment | `2,441,300` | 1 deploy tx |
-| Tx 1 | `startRound(axis)` (`FHE.randEuint8(4)` + 1-bit clue + ACL) | `~361k – 475k` | 1 tx |
+| Tx 1 | `startRound(axis)` (`FHE.randEuint8(4)` + 1-bit clue + ACL; blind legs skip the clue) | `~366k – 498k` | 1 tx |
 | Off-chain | Private 1-bit clue `userDecrypt` | `0` | **1 EIP-712 sig** |
 | Tx 2 | `commitRoute(roundId, dockA, dockB)` + `makePubliclyDecryptable` | `~77,620` | 1 tx |
 | Off-chain | `publicDecrypt([fogHandle])` | `0` | 0 sigs |
-| Tx 3 | `revealAndScore(roundId, clearFogDock, proof)` (`FHE.checkSignatures`) | `~110k – 115k` | 1 tx |
-| **Full Round Total** | **3 on-chain txs + 1 private decrypt sig** | **`~550k – 667k`** | **3 txs + 1 EIP-712** |
+| Tx 3 | `revealAndScore(roundId, clearFogDock, proof)` (`FHE.checkSignatures` + voyage bookkeeping) | `~115k – 122k` | 1 tx |
+| **Full Leg Total** | **3 on-chain txs + 1 private decrypt sig (0 sigs on a blind leg)** | **`~560k – 700k`** | **3 txs + 1 EIP-712** |
+| Voyage end | `bankCargo()` (skipped when leg 5 auto-banks) | `~38k` | 1 tx |
 
 ---
 
@@ -112,7 +131,7 @@ npm --prefix frontend install
 npm run compile
 npm test
 ```
-Expected result: **8 passing** tests covering randomness, strict ACL isolation, safe vs gamble payoff math, route immutability, forged KMS proof rejection, multi-round streaks, and leaderboard ranking.
+Expected result: **11 passing** tests covering randomness, strict ACL isolation, safe vs gamble payoff math, route immutability, forged KMS proof rejection, leaderboard ranking, and the voyage rules (ping limit, blind 2x, sinking hold, auto-bank, bank guards).
 
 ### 3. Run End-to-End Local Hardhat FHEVM Node Playtest
 In terminal 1, start the local Hardhat FHEVM node:
@@ -127,7 +146,7 @@ npm run playtest:e2e
 
 ### 4. Run the Maritime Chart Web App
 ```bash
-npm run test:web   # Frontend domain & audit math unit tests (6 passing)
+npm run test:web   # Frontend domain, voyage & audit math unit tests (13 passing)
 npm run build:web  # Production TypeScript + Vite build
 npm run dev:web    # Opens http://localhost:5173
 ```
@@ -148,9 +167,14 @@ The web app launches in **Simulation Preview** mode (clearly labeled) so judges 
    DEPLOYER_PRIVATE_KEY=0xYOUR_SEPOLIA_TEST_KEY
    ETHERSCAN_API_KEY=YOUR_ETHERSCAN_KEY
    ```
-2. Deploy `FogMailboat` to Ethereum Sepolia in one command:
+2. Check readiness (read-only: prints address, balance, and the ETH needed; never prints the key):
+   ```bash
+   npm run preflight:sepolia
+   ```
+   Then deploy `FogMailboat` to Ethereum Sepolia and play one real voyage leg from the CLI against the live relayer and KMS:
    ```bash
    npm run deploy:sepolia
+   npm run playtest:sepolia   # writes Etherscan tx links to deployments/sepolia-playtest.json
    ```
    The script writes deployment metadata to `deployments/sepolia.json` and syncs the ABI to `frontend/src/abi/FogMailboat.json`.
 3. Verify on Sepolia Etherscan:
@@ -174,7 +198,10 @@ The web app launches in **Simulation Preview** mode (clearly labeled) so judges 
 │   └── FogMailboat.test.ts       # Comprehensive FHEVM mock cryptographic & gameplay tests
 ├── scripts/
 │   ├── deploy.ts                 # 1-command localhost / Sepolia deployer + ABI sync
-│   └── playtest-e2e.ts           # 3-round local Hardhat FHEVM node playtest & telemetry
+│   ├── preflight.ts              # Read-only Sepolia balance / readiness check
+│   ├── playtest-e2e.ts           # Mock (3 legs) or live Sepolia playtest + bankCargo, tx log
+│   └── check-thread-length.mjs   # X thread length check
+
 ├── frontend/
 │   ├── src/
 │   │   ├── components/
@@ -189,7 +216,7 @@ The web app launches in **Simulation Preview** mode (clearly labeled) so judges 
 │   │   └── App.tsx
 │   └── package.json
 ├── docs/
-│   ├── PITCH_SCRIPT.md           # 2m 50s real-human JD live pitch script & click cue sheet
+│   ├── PITCH_SCRIPT.md           # ~2m 30s real-human pitch script & click cue sheet
 │   ├── X_THREAD_DRAFT.md         # X launch thread draft (@zama, #ZamaDeveloperProgram)
 │   └── screenshots/              # Verified UI screenshots
 └── hardhat.config.ts
@@ -199,7 +226,7 @@ The web app launches in **Simulation Preview** mode (clearly labeled) so judges 
 
 ## Submission Materials
 
-- **Live Pitch Script (2m 50s, real human recording guide):** [docs/PITCH_SCRIPT.md](docs/PITCH_SCRIPT.md)
+- **Live Pitch Script (~2m 30s, real human recording guide):** [docs/PITCH_SCRIPT.md](docs/PITCH_SCRIPT.md)
 - **X Launch Thread Draft:** [docs/X_THREAD_DRAFT.md](docs/X_THREAD_DRAFT.md)
 
 ---

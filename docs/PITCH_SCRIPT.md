@@ -1,78 +1,106 @@
-# Fog Mailboat — Live Pitch Script & Demo Cue Sheet (Target: 2m 30s)
+# Fog Mailboat — 3-Minute Pitch Script & Screen Cue Sheet
 
-> **Recording Gate — DO NOT RECORD UNTIL LIVE SEPOLIA DEPLOY IS COMPLETE**
-> 1. Deploy `FogMailboat.sol` to Ethereum Sepolia (`npm run deploy:sepolia`) and verify on Sepolia Etherscan.
-> 2. Host the frontend (`frontend/dist`) under a clean `fog-mailboat` URL (never include `"zama"` in the project title, GitHub repo name, or demo domain).
-> 3. **Real human pitch only**: Record with JD's own voice. AI-generated video or voice is strictly disqualified.
-> 4. **Hard time cap**: Maximum **3:00**. Spoken script below is **~325 words** (~2m 20s – 2m 35s natural pace). **Jump-cut or 4x speed-up** Sepolia block confirmation and Relayer decryption waits in post-edit so the final video lands safely around **2:30 – 2:45**.
-> 5. **Approved hosting**: **X (preferred)**, **YouTube**, or **Loom**.
+> **Recording rules (from the official Season 5 page):** "3-minute video pitch (real-person pitch only; AI-generated video or voice will not be considered)".
+> JD records with JD's own voice. No AI voice, no voice clone (ElevenLabs or similar), no AI avatar.
+>
+> **Do not record until:** the contract is live on Sepolia (`npm run deploy:sepolia`), one full voyage has been played in the hosted app in **Sepolia FHEVM Live** mode, and the Vercel demo points at that address.
 
----
+## Target
 
-## Pre-Recording Setup
+- Spoken words: **~300**. At a calm 120–130 words per minute that is **about 2:20–2:30**.
+- Final cut: **2:30–2:45**. Cut out every wallet / block wait in the edit. Hard cap 3:00.
+- Speaking style: short sentences, one idea each. Read it slowly. Pauses are fine. It is OK to read from the screen.
+- Words that are easy to trip on, with a simple way to say them:
+  - **FHE** — say the letters: "F. H. E."
+  - **FHEVM** — "F. H. E. V. M."
+  - **Sepolia** — "seh-POH-lee-uh"
+  - **Etherscan** — "EE-ther-scan"
+  - **encrypted** — "en-KRIP-ted"
 
-1. Open the hosted **Fog Mailboat** app (`Sepolia FHEVM Live` mode) at 1440×900, 100% zoom, bookmarks bar hidden, footer disclaimer visible.
-2. Connect a fresh Sepolia test wallet so Round #1 opens on the canonical **`NW=5, NE=1, SW=1, SE=2`** harbor chart.
-3. Keep a second tab open on the verified **FogMailboat** Sepolia Etherscan page, and a third tab open on `contracts/FogMailboat.sol` lines **180–346** (`startRound`, `commitRoute` + `FHE.makePubliclyDecryptable`, `revealAndScore` + `FHE.checkSignatures`).
+## Pre-recording setup
 
----
-
-## Beat-by-Beat Script & Click Cue Sheet (~325 Spoken Words)
-
-### 1. Opening Hook — Why FHE Is Essential (`0:00 – 0:20`, ~48 words)
-- **On Screen**: Opening Harbor Chart (`NW=5, NE=1, SW=1, SE=2`).
-- **Spoken Script**:
-  > "Hi, I'm JD, and this is **Fog Mailboat** — a hidden-information maritime delivery game on Sepolia FHEVM.
-  > Four docks show their mailbags — five, one, one, and two — and one dock is secretly closed by fog.
-  > On a transparent chain, anyone reads storage before sailing. With FHEVM, the fog stays hidden even from me."
-
-### 2. Live Sepolia Round (`0:20 – 1:40`, ~185 words)
-
-#### 2A · Sonar Axis & Encrypted Fog Draw (`0:20 – 0:40`)
-- **Click**: Select **North / South Sweep** → click **`Start Round #1 · Cast Encrypted Fog (Tx 1/3)`** → confirm in MetaMask *(jump-cut block confirmation)*.
-- **Spoken Script**:
-  > "I pick North/South sonar and send transaction one.
-  > `startRound` draws the closed dock on-chain via `FHE.randEuint8(4)` with contract-only ACL, so nobody — not even my wallet — can decrypt it.
-  > Only a 1-bit encrypted sonar clue is authorized to me with `FHE.allow`."
-
-#### 2B · Private 1-Bit User Decryption (`0:40 – 0:58`)
-- **Click**: Click **`Sign & Decrypt 1-Bit Sonar Clue (EIP-712 · 0 Gas)`** → sign EIP-712 permit *(jump-cut Relayer wait)*.
-- **Spoken Script**:
-  > "One zero-gas EIP-712 signature privately decrypts that single bit through the Relayer.
-  > *(If echo = NORTH):* Fog is in the North half — either NW or NE — without revealing which one."
-  > *(Fallback if echo = SOUTH):* "Fog is in the South half — SW or SE — so the North half is clear, while crossing South into SE is a 50/50 gamble for seven."
-
-#### 2C · Risk/Reward Decision & Route Lock (`0:58 – 1:20`)
-- **Click**: Highlight Safe vs. Gamble presets → click **Fog Gamble (`NW + SE`)** (or Safe if South echo) → click **`Lock 2-Dock Route On-Chain (Tx 2/3)`** → confirm *(jump-cut confirmation)*.
-- **Spoken Script**:
-  > "Now comes the real decision: take the guaranteed safe channel, or gamble across the foggy half — NW plus SE — for seven mailbags or zero on turnback.
-  > Expected value favors the gamble, so I lock NW and SE. Only after my course is locked does `commitRoute` call `FHE.makePubliclyDecryptable`."
-
-#### 2D · KMS Proof Verification & Reveal (`1:20 – 1:40`)
-- **Click**: Click **`Verify KMS Proof & Reveal Harbor Fog (Tx 3/3)`** → confirm *(jump-cut Relayer + tx confirmation)*.
-- **Spoken Script**:
-  > "Transaction three submits the KMS public decryption proof to `revealAndScore`.
-  > The contract checks `FHE.checkSignatures` against the original ciphertext handle — any forged value reverts — and scores the round deterministically.
-  > *(React to live outcome: e.g., 'Fog was at NE — seven mailbags delivered!' or 'Fog at NW — turnback for zero!')"*
-
-### 3. Deterministic Audit & UX Telemetry (`1:40 – 2:15`, ~62 words)
-- **Click**: Point to **Receipt & Audit** panel (`Deterministic Score Audit Passed`, `Total Gas`, `1 EIP-712`, `Wait Time`), click Step 4 Etherscan `tx ↗`, and optionally flash `contracts/FogMailboat.sol` lines **180–346**.
-- **Spoken Script**:
-  > "Every round is independently auditable. In the Receipt Explorer, any judge can follow the Sepolia transaction links, inspect the original fog handle, and recompute the exact score from public events.
-  > We also surface live gas, wait time, and decrypt signature counts — three transactions and one signature per round — so encrypted UX stays completely transparent."
-
-### 4. Close (`2:15 – 2:30`, ~30 words)
-- **On Screen**: Main Harbor Chart with updated voyage KPIs and bottom footer disclaimer visible.
-- **Spoken Script**:
-  > "**Fog Mailboat** ships with full FHEVM unit tests, live Sepolia gameplay, and an instant browser Simulation Preview.
-  > Links to the demo, contract, and source code are below. Thanks for watching!"
+1. Browser at 1440×900, zoom 100%, bookmarks bar hidden.
+2. Tab 1: hosted Fog Mailboat in **Sepolia FHEVM Live** mode, wallet connected, fresh test wallet (so Leg 1 opens on the NW 5 · NE 1 · SW 1 · SE 2 chart).
+3. Tab 2: the contract on Sepolia Etherscan.
+4. Practise once. If Leg 2 sinks in the real take, keep it. A sinking hold is the best moment in the game.
 
 ---
 
-## Final Pre-Upload Check
+## Script (say the lines in quotes)
 
-- [ ] Final edited video length is **≤ 3:00** (target **2:30 – 2:45**).
-- [ ] Real human voice by JD only (zero AI voice/video).
-- [ ] Recorded against the **live Sepolia contract** (not Simulation Preview).
-- [ ] Footer disclaimer (`This project is not audited, endorsed or operated by Zama. Use at your own risk.`) is visible on screen.
-- [ ] Hosted on **X**, **YouTube**, or **Loom**.
+### 1. Hook — `0:00–0:15` (≈35 words)
+
+**Screen:** harbor chart, Leg 1 of 5.
+
+> "Hi, I'm JD. This is Fog Mailboat.
+> You run a mail boat through a foggy harbor.
+> One dock is hidden in fog. Sail into it, and you lose everything on board.
+> Nobody knows where the fog is. Not me. Not the house. Not the chain."
+
+### 2. Rules — `0:15–0:35` (≈50 words)
+
+**Screen:** point at the three KPI boxes (At Sea, Pings, Leg), then the three sonar cards.
+
+> "A voyage has five legs.
+> Each leg, you pick two docks and collect their mail.
+> Before you sail, you can ping the sonar. It tells you one thing: which half of the harbor has the fog.
+> You only get three pings per voyage.
+> Or you sail blind, for double mail."
+
+### 3. Live play on Sepolia — `0:35–1:40` (≈110 words)
+
+**Leg 1.** Click **North / South Sweep** → **Ping & Sail Leg 1** → confirm in wallet *(cut the wait)*.
+
+> "Leg one. I ping north-south. That sends one transaction.
+> The contract draws the fog with an encrypted random number. The fog stays encrypted."
+
+Click **Sign & Decrypt 1-Bit Sonar Clue** → sign *(cut the wait)*.
+
+> "Now I sign once, for free. Only my wallet can read this one bit."
+> *(read the result)* "Fog is in the north."
+
+Click **Safe Channel** → **Lock 2-Dock Route** → confirm → **Verify KMS Proof & Reveal** → confirm *(cut the waits)*.
+
+> "I take the safe pair and lock my route. Only after my route is locked can the fog be opened. The contract checks the proof and pays me."
+
+**Leg 2.** Click **Push On** → **Sail Blind** → pick the two biggest docks → lock → reveal *(cut the waits)*.
+
+> "Now the real choice. I have mail in the hold. I can go home and bank it, or push on.
+> I push on, and I sail blind for double."
+> *(If it lands:)* "It cleared. Double mail."
+> *(If it sinks:)* "Fog. The whole hold is gone. That's the game."
+
+### 4. Why this needs FHE — `1:40–2:15` (≈65 words)
+
+**Screen:** click **Why FHE?** for two seconds, then close it.
+
+> "On a normal blockchain, this game breaks.
+> The fog would sit in public storage. Anyone could read it and never sink.
+> With commit-reveal, the house would know the fog.
+> With F. H. E., the fog is encrypted on-chain. The house can't see it. I can't see it.
+> I get one bit, only for me. And the fog opens only after my route is locked."
+
+### 5. Proof — `2:15–2:35` (≈40 words)
+
+**Screen:** Receipt & Audit panel (Deterministic Score Audit Passed) → click a tx link → Etherscan tab for two seconds.
+
+> "Every leg is verifiable. The receipt links every transaction on Etherscan.
+> Anyone can recompute the score from public events.
+> The contract has eleven tests. They cover the random draw, the access rules, fake proofs, and the voyage rules."
+
+### 6. Close — `2:35–2:45` (≈20 words)
+
+**Screen:** harbor chart with the disclaimer footer visible.
+
+> "Fog Mailboat. Push your luck, in a fog nobody can see through.
+> Links are below. Thanks for watching."
+
+---
+
+## After recording
+
+- [ ] Length 2:30–2:45, never over 3:00.
+- [ ] JD's real voice only. No AI voice, no voice clone, no AI video.
+- [ ] Recorded in **Sepolia FHEVM Live** mode, not Simulation Preview.
+- [ ] Disclaimer footer visible at least once: "This project is not audited, endorsed or operated by Zama. Use at your own risk."
+- [ ] Upload to X (attach to the thread's first post), YouTube or Loom.
