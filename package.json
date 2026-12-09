@@ -1,7 +1,7 @@
 {
   "name": "fog-mailboat",
   "version": "1.0.0",
-  "description": "Fog Mailboat — Confidential hidden-information maritime delivery game powered by FHEVM",
+  "description": "Fog Mailboat \u2014 Confidential hidden-information maritime delivery game powered by FHEVM",
   "private": true,
   "scripts": {
     "compile": "hardhat compile",
@@ -13,7 +13,9 @@
     "playtest:e2e": "hardhat run scripts/playtest-e2e.ts --network localhost",
     "dev:web": "npm --prefix frontend run dev",
     "build:web": "npm --prefix frontend run build",
-    "test:web": "npm --prefix frontend run test"
+    "test:web": "npm --prefix frontend run test",
+    "playtest:sepolia": "hardhat run scripts/playtest-e2e.ts --network sepolia",
+    "preflight:sepolia": "hardhat run scripts/preflight.ts --network sepolia"
   },
   "dependencies": {
     "@fhevm/solidity": "^0.11.1",

@@ -102,15 +102,21 @@ function loadRelayerSdkScript(): Promise<RelayerSdkGlobal> {
   return sdkScriptPromise;
 }
 
+// Public Sepolia RPC for relayer-SDK reads. Some wallets' built-in RPCs (e.g. Rabby) return
+// empty eth_call results to the SDK, so the instance reads through a public node instead.
+export const SEPOLIA_PUBLIC_RPC =
+  (import.meta.env.VITE_SEPOLIA_RPC_URL as string | undefined)?.trim() ||
+  "https://ethereum-sepolia-rpc.publicnode.com";
+
 export async function getSepoliaFhevmInstance(
-  eip1193Provider: Eip1193Provider
+  _eip1193Provider?: Eip1193Provider
 ): Promise<RelayerSdkInstance> {
   if (cachedFhevmInstance) return cachedFhevmInstance;
   const sdk = await loadRelayerSdkScript();
   await sdk.initSDK();
   cachedFhevmInstance = await sdk.createInstance({
     ...sdk.SepoliaConfig,
-    network: eip1193Provider,
+    network: SEPOLIA_PUBLIC_RPC,
   });
   return cachedFhevmInstance;
 }

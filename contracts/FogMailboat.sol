@@ -21,6 +21,14 @@ import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
  *                                       verifies FHE.checkSignatures against the original
  *                                       ciphertext handle and deterministically scores the round.
  *
+ *         Voyage layer (push-your-luck):
+ *           - A voyage is up to VOYAGE_LEGS (5) rounds ("legs"). Delivered mailbags ride in an
+ *             unbanked cargo hold (`cargoAtSea`) until the captain calls bankCargo().
+ *           - Hitting the fog sinks the WHOLE unbanked hold, not just that leg.
+ *           - Each voyage carries only SONAR_CHARGES (3) pings. A leg can sail Blind
+ *             (no clue) for BLIND_MULTIPLIER (2x) mailbags.
+ *           - Only banked cargo counts toward totalScore and the leaderboard.
+ *
  * @dev Disclaimer: This project is not audited, endorsed or operated by Zama. Use at your own risk.
  */
 contract FogMailboat is ZamaEthereumConfig {
@@ -36,9 +44,14 @@ contract FogMailboat is ZamaEthereumConfig {
 
     uint8 public constant NO_DOCK = 255;
 
+    uint8 public constant VOYAGE_LEGS = 5;
+    uint8 public constant SONAR_CHARGES = 3;
+    uint8 public constant BLIND_MULTIPLIER = 2;
+
     enum SonarAxis {
         NorthSouth, // 0: clue == true => Fog in North {NW, NE}; false => Fog in South {SW, SE}
-        EastWest    // 1: clue == true => Fog in West  {NW, SW}; false => Fog in East  {NE, SE}
+        EastWest,   // 1: clue == true => Fog in West  {NW, SW}; false => Fog in East  {NE, SE}
+        Blind       // 2: no sonar ping, no clue; leg pays BLIND_MULTIPLIER x mailbags
     }
 
     enum RoundStatus {
@@ -97,6 +110,16 @@ contract FogMailboat is ZamaEthereumConfig {
         uint16 bestStreak;
     }
 
+    struct VoyageState {
+        uint8 legsSailed;       // legs delivered in the current voyage (0..VOYAGE_LEGS-1)
+        uint8 pingsUsed;        // sonar charges spent in the current voyage
+        uint16 cargoAtSea;      // unbanked mailbags; lost entirely on a fog hit
+        uint32 voyagesBanked;   // voyages that reached port via bankCargo / final leg
+        uint32 voyagesSunk;     // voyages lost to fog
+        uint32 cargoLost;       // total mailbags lost to fog across voyages
+        uint16 bestVoyage;      // largest single banked voyage
+    }
+
     struct LeaderboardEntry {
         address player;
         uint32 totalScore;
@@ -117,6 +140,8 @@ contract FogMailboat is ZamaEthereumConfig {
     error InvalidDockIndex(uint8 dock);
     error DuplicateDockSelection(uint8 dock);
     error InvalidRevealedFogDock(uint8 fogDock);
+    error NoSonarChargesLeft();
+    error NothingToBank();
 
     // -------------------------------------------------------------------------
     // Events
@@ -151,6 +176,10 @@ contract FogMailboat is ZamaEthereumConfig {
         uint32 newTotalScore
     );
 
+    event CargoBanked(address indexed player, uint16 cargo, uint8 legsSailed, uint32 newTotalScore);
+
+    event CargoSunk(address indexed player, uint256 indexed roundId, uint16 cargoLost);
+
     // -------------------------------------------------------------------------
     // Storage
     // -------------------------------------------------------------------------
@@ -161,6 +190,7 @@ contract FogMailboat is ZamaEthereumConfig {
     mapping(address => uint256) public activeRoundByPlayer;
     mapping(address => uint256[]) private _playerRoundIds;
     mapping(address => PlayerStats) private _playerStats;
+    mapping(address => VoyageState) private _voyages;
 
     address[] private _allPlayers;
     mapping(address => bool) private _knownPlayer;
@@ -188,6 +218,12 @@ contract FogMailboat is ZamaEthereumConfig {
             _allPlayers.push(msg.sender);
         }
 
+        VoyageState storage voyage = _voyages[msg.sender];
+        if (axis != SonarAxis.Blind) {
+            if (voyage.pingsUsed >= SONAR_CHARGES) revert NoSonarChargesLeft();
+            voyage.pingsUsed += 1;
+        }
+
         PlayerStats storage stats = _playerStats[msg.sender];
         uint32 playerRoundIndex = stats.roundsStarted;
         uint8[4] memory mailbags = previewHarbor(msg.sender, playerRoundIndex);
@@ -196,11 +232,11 @@ contract FogMailboat is ZamaEthereumConfig {
         euint8 fogDock = FHE.randEuint8(DOCK_COUNT);
 
         // Compute 1-bit encrypted sonar clue homomorphically without revealing fogDock.
-        ebool sonarClue;
+        ebool sonarClue; // stays uninitialized (handle 0) on a Blind leg
         if (axis == SonarAxis.NorthSouth) {
             // true => North {NW=0, NE=1}, false => South {SW=2, SE=3}
             sonarClue = FHE.lt(fogDock, FHE.asEuint8(2));
-        } else {
+        } else if (axis == SonarAxis.EastWest) {
             // true => West {NW=0, SW=2}, false => East {NE=1, SE=3}
             ebool isNW = FHE.eq(fogDock, FHE.asEuint8(DOCK_NW));
             ebool isSW = FHE.eq(fogDock, FHE.asEuint8(DOCK_SW));
@@ -211,8 +247,10 @@ contract FogMailboat is ZamaEthereumConfig {
         // - fogDock is ONLY allowed to this contract (NEVER to msg.sender) until route commitment.
         // - sonarClue is allowed to this contract and msg.sender for private EIP-712 user decryption.
         FHE.allowThis(fogDock);
-        FHE.allowThis(sonarClue);
-        FHE.allow(sonarClue, msg.sender);
+        if (axis != SonarAxis.Blind) {
+            FHE.allowThis(sonarClue);
+            FHE.allow(sonarClue, msg.sender);
+        }
 
         roundId = nextRoundId++;
         Round storage r = _rounds[roundId];
@@ -300,10 +338,13 @@ contract FogMailboat is ZamaEthereumConfig {
         // original on-chain ciphertext handle signed by the KMS committee.
         FHE.checkSignatures(handles, abi.encode(clearFogDock), decryptionProof);
 
-        bool hitFog = (clearFogDock == r.dockA || clearFogDock == r.dockB);
-        uint16 score = hitFog
-            ? 0
-            : uint16(r.mailbags[r.dockA]) + uint16(r.mailbags[r.dockB]);
+        (uint16 score, bool hitFog) = _legScore(
+            r.mailbags,
+            r.dockA,
+            r.dockB,
+            clearFogDock,
+            r.sonarAxis == SonarAxis.Blind
+        );
 
         r.revealedFogDock = clearFogDock;
         r.hitFog = hitFog;
@@ -316,10 +357,15 @@ contract FogMailboat is ZamaEthereumConfig {
         }
 
         PlayerStats storage stats = _playerStats[r.player];
+        VoyageState storage voyage = _voyages[r.player];
         stats.roundsCompleted += 1;
-        stats.totalScore += score;
 
         if (hitFog) {
+            uint16 lost = voyage.cargoAtSea;
+            voyage.cargoLost += lost;
+            voyage.voyagesSunk += 1;
+            _resetVoyage(voyage);
+            emit CargoSunk(r.player, roundId, lost);
             stats.fogTurnbacks += 1;
             stats.currentStreak = 0;
         } else {
@@ -330,6 +376,12 @@ contract FogMailboat is ZamaEthereumConfig {
             }
             if (score > stats.bestRoundScore) {
                 stats.bestRoundScore = score;
+            }
+            voyage.cargoAtSea += score;
+            voyage.legsSailed += 1;
+            // Final leg of the voyage docks automatically.
+            if (voyage.legsSailed >= VOYAGE_LEGS) {
+                _bank(r.player, stats, voyage);
             }
         }
 
@@ -343,6 +395,19 @@ contract FogMailboat is ZamaEthereumConfig {
             hitFog,
             stats.totalScore
         );
+    }
+
+    /**
+     * @notice Ends the current voyage and moves the unbanked cargo hold into totalScore.
+     *         Cannot be called while a leg is still at sea.
+     */
+    function bankCargo() external {
+        if (activeRoundByPlayer[msg.sender] != 0) {
+            revert ActiveRoundInProgress(activeRoundByPlayer[msg.sender]);
+        }
+        VoyageState storage voyage = _voyages[msg.sender];
+        if (voyage.cargoAtSea == 0) revert NothingToBank();
+        _bank(msg.sender, _playerStats[msg.sender], voyage);
     }
 
     // -------------------------------------------------------------------------
@@ -401,6 +466,23 @@ contract FogMailboat is ZamaEthereumConfig {
      * @notice Pure deterministic audit function so any judge can recompute a round's score
      *         directly from public transaction receipts.
      */
+    function computeLegScore(
+        uint8[4] calldata mailbags,
+        uint8 dockA,
+        uint8 dockB,
+        uint8 clearFogDock,
+        bool blind
+    ) external pure returns (uint16 score, bool hitFog) {
+        if (dockA >= DOCK_COUNT) revert InvalidDockIndex(dockA);
+        if (dockB >= DOCK_COUNT) revert InvalidDockIndex(dockB);
+        if (dockA == dockB) revert DuplicateDockSelection(dockA);
+        if (clearFogDock >= DOCK_COUNT) revert InvalidRevealedFogDock(clearFogDock);
+        return _legScore(mailbags, dockA, dockB, clearFogDock, blind);
+    }
+
+    /**
+     * @notice Sonar-leg score (no blind multiplier). Kept for backwards-compatible audits.
+     */
     function computeScore(
         uint8[4] calldata mailbags,
         uint8 dockA,
@@ -443,6 +525,10 @@ contract FogMailboat is ZamaEthereumConfig {
             result[i] = _toRoundView(_rounds[ids[total - 1 - i]]);
         }
         return result;
+    }
+
+    function getVoyage(address player) external view returns (VoyageState memory) {
+        return _voyages[player];
     }
 
     function getPlayerStats(address player) external view returns (PlayerStats memory) {
@@ -507,6 +593,36 @@ contract FogMailboat is ZamaEthereumConfig {
     // -------------------------------------------------------------------------
     // Internal Helpers
     // -------------------------------------------------------------------------
+
+    function _legScore(
+        uint8[4] memory mailbags,
+        uint8 dockA,
+        uint8 dockB,
+        uint8 clearFogDock,
+        bool blind
+    ) private pure returns (uint16 score, bool hitFog) {
+        hitFog = (clearFogDock == dockA || clearFogDock == dockB);
+        if (!hitFog) {
+            score = uint16(mailbags[dockA]) + uint16(mailbags[dockB]);
+            if (blind) score *= BLIND_MULTIPLIER;
+        }
+    }
+
+    function _bank(address player, PlayerStats storage stats, VoyageState storage voyage) private {
+        uint16 cargo = voyage.cargoAtSea;
+        uint8 legs = voyage.legsSailed;
+        stats.totalScore += cargo;
+        voyage.voyagesBanked += 1;
+        if (cargo > voyage.bestVoyage) voyage.bestVoyage = cargo;
+        _resetVoyage(voyage);
+        emit CargoBanked(player, cargo, legs, stats.totalScore);
+    }
+
+    function _resetVoyage(VoyageState storage voyage) private {
+        voyage.legsSailed = 0;
+        voyage.pingsUsed = 0;
+        voyage.cargoAtSea = 0;
+    }
 
     function _rotateChart(uint8[4] memory base, uint8 rotation)
         private

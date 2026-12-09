@@ -6,6 +6,7 @@ import type { Contract } from "ethers";
 
 const AXIS_NS = 0; // NorthSouth: true => North {NW=0, NE=1}, false => South {SW=2, SE=3}
 const AXIS_EW = 1; // EastWest:   true => West  {NW=0, SW=2}, false => East  {NE=1, SE=3}
+const AXIS_BLIND = 2; // Blind leg: no sonar clue, 2x mailbags
 
 const STATUS_NONE = 0n;
 const STATUS_ACTIVE = 1n;
@@ -29,6 +30,18 @@ describe("FogMailboat (FHEVM Confidential Gaming)", function () {
     await contract.waitForDeployment();
     contractAddress = await contract.getAddress();
   });
+
+  // Voyages carry 3 sonar charges. Long test loops bank the hold to refill them so each
+  // loop iteration exercises the same single-leg mechanics as before.
+  async function startLeg(signer: HardhatEthersSigner, axis: number) {
+    if (axis !== AXIS_BLIND && (await contract.activeRoundByPlayer(signer.address)) === 0n) {
+      const voyage = await contract.getVoyage(signer.address);
+      if (Number(voyage.pingsUsed) >= 3 && Number(voyage.cargoAtSea) > 0) {
+        await (await contract.connect(signer).bankCargo()).wait();
+      }
+    }
+    return contract.connect(signer).startRound(axis);
+  }
 
   async function revealRound(roundId: bigint, caller: HardhatEthersSigner = alice) {
     const round = await contract.getRound(roundId);
@@ -72,7 +85,7 @@ describe("FogMailboat (FHEVM Confidential Gaming)", function () {
 
       for (let i = 0; i < 10; i++) {
         const axis = i % 2 === 0 ? AXIS_NS : AXIS_EW;
-        const startTx = await contract.connect(alice).startRound(axis);
+        const startTx = await startLeg(alice, axis);
         await startTx.wait();
         const roundId = await contract.activeRoundByPlayer(alice.address);
 
@@ -105,7 +118,7 @@ describe("FogMailboat (FHEVM Confidential Gaming)", function () {
 
   describe("2. Strict Confidentiality & ACL Isolation", function () {
     it("allows ONLY the round player to decrypt the 1-bit clue, and NEVER allows anyone to decrypt fogDock early", async function () {
-      await (await contract.connect(alice).startRound(AXIS_NS)).wait();
+      await (await startLeg(alice, AXIS_NS)).wait();
       const roundId = await contract.activeRoundByPlayer(alice.address);
       const round = await contract.getRound(roundId);
 
@@ -154,7 +167,7 @@ describe("FogMailboat (FHEVM Confidential Gaming)", function () {
     it("guarantees exact safe-half payout when avoiding the clue-flagged half", async function () {
       for (let i = 0; i < 6; i++) {
         const axis = i % 2 === 0 ? AXIS_NS : AXIS_EW;
-        await (await contract.connect(alice).startRound(axis)).wait();
+        await (await startLeg(alice, axis)).wait();
         const roundId = await contract.activeRoundByPlayer(alice.address);
         const round = await contract.getRound(roundId);
         const mailbags = round.mailbags.map(Number);
@@ -199,7 +212,7 @@ describe("FogMailboat (FHEVM Confidential Gaming)", function () {
 
       // Run up to 16 gamble rounds until we observe both a fog turnback (0) and a successful gamble
       for (let i = 0; i < 16 && !(sawTurnback && sawGambleWin); i++) {
-        await (await contract.connect(alice).startRound(AXIS_NS)).wait();
+        await (await startLeg(alice, AXIS_NS)).wait();
         const roundId = await contract.activeRoundByPlayer(alice.address);
         const round = await contract.getRound(roundId);
         const mailbags = round.mailbags.map(Number);
@@ -230,12 +243,12 @@ describe("FogMailboat (FHEVM Confidential Gaming)", function () {
 
   describe("4. Immutability, State Machine & KMS Proof Security", function () {
     it("prevents changing route after commit or reveal, duplicate active rounds, and invalid inputs", async function () {
-      await (await contract.connect(alice).startRound(AXIS_NS)).wait();
+      await (await startLeg(alice, AXIS_NS)).wait();
       const roundId = await contract.activeRoundByPlayer(alice.address);
 
       // Cannot start a second round while active
       await expect(
-        contract.connect(alice).startRound(AXIS_EW)
+        startLeg(alice, AXIS_EW)
       ).to.be.revertedWithCustomError(contract, "ActiveRoundInProgress");
 
       // Cannot reveal before route commitment
@@ -284,7 +297,7 @@ describe("FogMailboat (FHEVM Confidential Gaming)", function () {
     });
 
     it("rejects forged cleartext, tampered KMS proof, and empty proof in revealAndScore", async function () {
-      await (await contract.connect(alice).startRound(AXIS_NS)).wait();
+      await (await startLeg(alice, AXIS_NS)).wait();
       const roundId = await contract.activeRoundByPlayer(alice.address);
       await (await contract.connect(alice).commitRoute(roundId, 0, 3)).wait();
 
@@ -338,7 +351,7 @@ describe("FogMailboat (FHEVM Confidential Gaming)", function () {
       let revealGas = 0n;
 
       for (let i = 0; i < 3; i++) {
-        const sTx = await contract.connect(alice).startRound(AXIS_NS);
+        const sTx = await startLeg(alice, AXIS_NS);
         const sRec = await sTx.wait();
         if (i === 0) startGas = sRec.gasUsed;
 
@@ -358,7 +371,7 @@ describe("FogMailboat (FHEVM Confidential Gaming)", function () {
       }
 
       // Bob plays 1 safe round
-      await (await contract.connect(bob).startRound(AXIS_EW)).wait();
+      await (await startLeg(bob, AXIS_EW)).wait();
       const bobRoundId = await contract.activeRoundByPlayer(bob.address);
       const bobRound = await contract.getRound(bobRoundId);
       const bobClue = await fhevm.userDecryptEbool(bobRound.clueHandle, contractAddress, bob);
@@ -366,6 +379,15 @@ describe("FogMailboat (FHEVM Confidential Gaming)", function () {
       await (await contract.connect(bob).commitRoute(bobRoundId, ba, bb)).wait();
       const bobReveal = await revealRound(bobRoundId, bob);
       const bobExpectedTotal = Number(bobReveal.roundAfter.score);
+
+      // Delivered mailbags ride unbanked until each captain returns to port.
+      const aliceVoyage = await contract.getVoyage(alice.address);
+      expect(Number(aliceVoyage.cargoAtSea)).to.equal(aliceExpectedTotal);
+      expect(Number((await contract.getPlayerStats(alice.address)).totalScore)).to.equal(0);
+      await expect(contract.connect(alice).bankCargo())
+        .to.emit(contract, "CargoBanked")
+        .withArgs(alice.address, aliceExpectedTotal, 3, aliceExpectedTotal);
+      await (await contract.connect(bob).bankCargo()).wait();
 
       const aliceStats = await contract.getPlayerStats(alice.address);
       expect(Number(aliceStats.roundsCompleted)).to.equal(3);
@@ -390,6 +412,107 @@ describe("FogMailboat (FHEVM Confidential Gaming)", function () {
 
       console.log(
         `    [Gas Telemetry - Local FHEVM Mock] startRound=${startGas.toString()} | commitRoute=${commitGas.toString()} | revealAndScore=${revealGas.toString()} | total=${(startGas + commitGas + revealGas).toString()}`
+      );
+    });
+  });
+
+  describe("6. Voyage Push-Your-Luck Layer", function () {
+    async function playSafeLeg(signer: HardhatEthersSigner) {
+      await (await contract.connect(signer).startRound(AXIS_NS)).wait();
+      const roundId = await contract.activeRoundByPlayer(signer.address);
+      const round = await contract.getRound(roundId);
+      const clue = await fhevm.userDecryptEbool(round.clueHandle, contractAddress, signer);
+      await (await contract.connect(signer).commitRoute(roundId, ...(clue ? [2, 3] : [0, 1]))).wait();
+      return revealRound(roundId, signer);
+    }
+
+    it("limits each voyage to 3 sonar pings and lets blind legs sail with no clue handle", async function () {
+      for (let i = 0; i < 3; i++) await playSafeLeg(alice);
+      const voyage = await contract.getVoyage(alice.address);
+      expect(Number(voyage.pingsUsed)).to.equal(3);
+      expect(Number(voyage.legsSailed)).to.equal(3);
+
+      await expect(contract.connect(alice).startRound(AXIS_NS)).to.be.revertedWithCustomError(
+        contract,
+        "NoSonarChargesLeft"
+      );
+
+      await (await contract.connect(alice).startRound(AXIS_BLIND)).wait();
+      const roundId = await contract.activeRoundByPlayer(alice.address);
+      const round = await contract.getRound(roundId);
+      expect(round.clueHandle).to.equal(ethers.ZeroHash);
+      expect(round.fogHandle).to.not.equal(ethers.ZeroHash);
+      // Fog stays sealed on a blind leg too.
+      let early = false;
+      try {
+        await fhevm.publicDecrypt([round.fogHandle]);
+      } catch {
+        early = true;
+      }
+      expect(early).to.equal(true);
+    });
+
+    it("pays blind legs 2x, sinks the whole unbanked hold on fog, and auto-banks after leg 5", async function () {
+      let sawSink = false;
+      let sawAutoBank = false;
+
+      for (let attempt = 0; attempt < 40 && !(sawSink && sawAutoBank); attempt++) {
+        // Bank-free voyage: 3 guaranteed sonar legs, then 2 blind legs on the two best docks.
+        const before = await contract.getVoyage(alice.address);
+        expect(Number(before.legsSailed)).to.equal(0);
+        let hold = 0;
+        for (let i = 0; i < 3; i++) hold += Number((await playSafeLeg(alice)).roundAfter.score);
+        expect(Number((await contract.getVoyage(alice.address)).cargoAtSea)).to.equal(hold);
+
+        for (let leg = 4; leg <= 5; leg++) {
+          await (await contract.connect(alice).startRound(AXIS_BLIND)).wait();
+          const roundId = await contract.activeRoundByPlayer(alice.address);
+          const round = await contract.getRound(roundId);
+          const bags = round.mailbags.map(Number);
+          const order = [0, 1, 2, 3].sort((x, y) => bags[y] - bags[x]);
+          await (await contract.connect(alice).commitRoute(roundId, order[0], order[1])).wait();
+          const totalBefore = Number((await contract.getPlayerStats(alice.address)).totalScore);
+          const { clearFogDock, roundAfter } = await revealRound(roundId, alice);
+
+          const [auditScore, auditHit] = await contract.computeLegScore(bags, order[0], order[1], clearFogDock, true);
+          expect(auditScore).to.equal(roundAfter.score);
+          expect(auditHit).to.equal(roundAfter.hitFog);
+
+          const after = await contract.getVoyage(alice.address);
+          if (roundAfter.hitFog) {
+            sawSink = true;
+            expect(Number(roundAfter.score)).to.equal(0);
+            expect(Number(after.cargoAtSea)).to.equal(0);
+            expect(Number(after.legsSailed)).to.equal(0);
+            expect(Number(after.pingsUsed)).to.equal(0);
+            break;
+          }
+          expect(Number(roundAfter.score)).to.equal(2 * (bags[order[0]] + bags[order[1]]));
+          hold += Number(roundAfter.score);
+          if (leg === 5) {
+            sawAutoBank = true;
+            expect(Number(after.cargoAtSea)).to.equal(0);
+            expect(Number(after.legsSailed)).to.equal(0);
+            const totalAfter = Number((await contract.getPlayerStats(alice.address)).totalScore);
+            expect(totalAfter - totalBefore).to.equal(hold);
+          }
+        }
+      }
+      expect(sawSink, "fog should sink a blind voyage at least once").to.equal(true);
+      expect(sawAutoBank, "a voyage should survive all 5 legs at least once").to.equal(true);
+
+      const voyage = await contract.getVoyage(alice.address);
+      expect(Number(voyage.voyagesSunk)).to.be.gte(1);
+      expect(Number(voyage.cargoLost)).to.be.gte(1);
+      expect(Number(voyage.voyagesBanked)).to.be.gte(1);
+    });
+
+    it("refuses to bank an empty hold or a hold with a leg still at sea", async function () {
+      await expect(contract.connect(alice).bankCargo()).to.be.revertedWithCustomError(contract, "NothingToBank");
+      await (await contract.connect(alice).startRound(AXIS_NS)).wait();
+      await expect(contract.connect(alice).bankCargo()).to.be.revertedWithCustomError(
+        contract,
+        "ActiveRoundInProgress"
       );
     });
   });
